@@ -538,7 +538,7 @@ footer { margin-top: 26px; font-size: 12px; color: var(--ink-muted); line-height
         <label><span class="k">数据库端口</span><input type="number" id="cfgPgPort" min="1" max="65535"></label>
         <label><span class="k">npm registry（留空用官方源）</span><input type="text" id="cfgRegistry" placeholder="https://registry.npmmirror.com"></label>
         <label class="chk" style="align-self:end"><input type="checkbox" id="cfgAutoOpen"> 启动面板时自动打开浏览器</label>
-        <label class="chk" style="align-self:end"><input type="checkbox" id="cfgMirror"> 同步时精确镜像（删除运行目录里多余的文件）</label>
+        <label class="chk" style="align-self:end"><input type="checkbox" id="cfgMirror"> 「同步源码」时精确镜像（重新部署/首次部署始终镜像）</label>
       </div>
       <div class="actions" style="margin-top:12px">
         <button class="primary" id="btnSaveCfg" type="button">保存配置</button>

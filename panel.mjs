@@ -500,7 +500,7 @@ async function opSetup(P_, cfg_, job, body) {
   ensureEnvFile(true);
 
   const r = await dep.deployAll(P_, cfg, job, deps, {
-    mirror: Boolean(body.mirror),
+    // 镜像由 deployAll 固定开启（构建输入必须与仓库一致），这里不再传。
     forceDeps: Boolean(body.forceDeps),
     forceBuild: Boolean(body.forceBuild),
     confirmDestructive: Boolean(body.confirmDestructive),
@@ -773,7 +773,10 @@ async function route(req, res, u) {
         case 'sync': {
           const job = startJob('sync', '同步源码', ['同步'], (j) => {
             j.step(0);
-            dep.syncSource(P, j, { mirror: Boolean(b.mirror) });
+            // 请求里没带就沿用配置；别把 undefined 当成 false——那等于悄悄关掉镜像，
+            // 剩下的旧文件下次构建才会以「模块导出不存在」的面目出现。
+            const mirror = b.mirror === undefined ? Boolean(cfg.mirror) : Boolean(b.mirror);
+            dep.syncSource(P, j, { mirror });
           });
           return json(res, 200, { jobId: job.id });
         }
