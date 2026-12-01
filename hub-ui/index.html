@@ -8,33 +8,45 @@
 /* ---------- 设计令牌（与面板页同一套，两个页面看起来该像一家人） ---------- */
 :root, :root[data-theme="light"] {
   color-scheme: light;
-  --plane:        #f9f9f7;
-  --surface:      #fcfcfb;
-  --ink:          #0b0b0b;
-  --ink-2:        #52514e;
-  --ink-muted:    #898781;
-  --hairline:     rgba(11,11,11,0.10);
-  --grid:         #e1e0d9;
-  --accent:       #2a78d6;
-  --accent-soft:  #cde2fb;
-  --good:         #0ca30c;
-  --warning:      #fab219;
-  --serious:      #ec835a;
-  --critical:     #d03b3b;
-  --shadow:       0 1px 2px rgba(11,11,11,0.05);
+  /* 柔和界面风：与 AgileCampus 应用同一套色板与形状 */
+  --plane:        #f1f5f9;
+  --surface:      #ffffff;
+  --ink:          #1f2937;
+  --ink-2:        #475569;
+  --ink-muted:    #64748b;
+  --hairline:     #e6ebf3;
+  --grid:         #e8eef6;
+  --accent:       #6366f1;
+  --accent-soft:  #eef2ff;
+  --good:         #10b981;
+  --warning:      #f59e0b;
+  --serious:      #f97316;
+  --critical:     #ef4444;
+  --shadow:       0 12px 32px rgba(148,163,184,0.25);
+  --shadow-sm:    0 8px 20px -14px rgba(100,116,139,0.45);
+  --shadow-accent:0 10px 24px rgba(99,102,241,0.25);
+  --radius-card:  24px;
+  --radius:       16px;
+  --soft-ease:    cubic-bezier(0.22, 0.72, 0.28, 1);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --plane:        #0d0d0d;
-  --surface:      #1a1a19;
-  --ink:          #ffffff;
-  --ink-2:        #c3c2b7;
-  --ink-muted:    #898781;
-  --hairline:     rgba(255,255,255,0.10);
-  --grid:         #2c2c2a;
-  --accent:       #3987e5;
-  --accent-soft:  #184f95;
-  --shadow:       0 1px 2px rgba(0,0,0,0.4);
+  --plane:        #0f172a;
+  --surface:      #1e293b;
+  --ink:          #f1f5f9;
+  --ink-2:        #cbd5e1;
+  --ink-muted:    #94a3b8;
+  --hairline:     rgba(148,163,184,0.16);
+  --grid:         #334155;
+  --accent:       #818cf8;
+  --accent-soft:  rgba(99,102,241,0.18);
+  --good:         #34d399;
+  --warning:      #fbbf24;
+  --serious:      #fb923c;
+  --critical:     #f87171;
+  --shadow:       0 16px 36px rgba(2,6,23,0.45);
+  --shadow-sm:    0 10px 24px -14px rgba(2,6,23,0.7);
+  --shadow-accent:0 12px 28px rgba(99,102,241,0.28);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -226,6 +238,170 @@ pre.log .e { color: var(--critical); }
 
 footer { margin-top: 26px; font-size: 12px; color: var(--ink-muted); line-height: 1.9; }
 .hidden { display: none !important; }
+
+/* ============================================================
+   柔和界面风（Soft UI）适配层
+   与 AgileCampus 应用、控制面板同一套色板 / 圆角 / 柔光阴影。
+   ============================================================ */
+body {
+  background-color: var(--plane);
+  background-image:
+    radial-gradient(48% 38% at 6% -6%, rgba(99,102,241,0.10), transparent 62%),
+    radial-gradient(42% 34% at 96% 0%, rgba(236,72,153,0.07), transparent 62%),
+    radial-gradient(46% 36% at 82% 104%, rgba(16,185,129,0.06), transparent 62%);
+  background-attachment: fixed;
+  font-family: Inter, "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+}
+:root[data-theme="dark"] body {
+  background-image:
+    radial-gradient(48% 38% at 6% -6%, rgba(129,140,248,0.12), transparent 62%),
+    radial-gradient(42% 34% at 96% 0%, rgba(236,72,153,0.06), transparent 62%),
+    radial-gradient(46% 36% at 82% 104%, rgba(16,185,129,0.05), transparent 62%);
+}
+.wrap { max-width: 1200px; padding: 24px 24px 64px; }
+header.top { padding: 18px 0 22px; }
+.brand { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.brand small { font-size: 12px; color: var(--ink-muted); }
+
+.pill {
+  border: 0;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: var(--shadow-sm);
+}
+.card {
+  border: 0;
+  border-radius: var(--radius-card);
+  padding: 22px 24px;
+  box-shadow: var(--shadow);
+}
+.card > h2 { color: var(--ink); font-size: 15px; font-weight: 600; margin-bottom: 16px; }
+.grid4 { gap: 16px; }
+
+button {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-sm);
+  transition:
+    transform 0.3s var(--soft-ease),
+    box-shadow 0.3s var(--soft-ease),
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px -16px rgba(99,102,241,0.45);
+}
+button:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+  box-shadow: inset 0 3px 8px rgba(99,102,241,0.16);
+}
+button.primary {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: var(--shadow-accent);
+}
+button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 86%, #000);
+  color: #fff;
+  transform: translateY(-3px);
+  box-shadow: 0 18px 32px rgba(99,102,241,0.35);
+}
+button.danger { background: var(--surface); color: var(--critical); }
+button.danger:hover:not(:disabled) { background: var(--critical); color: #fff; }
+button.sm { border-radius: var(--radius); }
+
+input[type=text] {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--plane);
+  color: var(--ink);
+  padding: 10px 14px;
+  transition: background-color 0.3s ease, box-shadow 0.3s ease;
+}
+input[type=text]:focus {
+  outline: none;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 4px rgba(99,102,241,0.18),
+    0 10px 26px rgba(99,102,241,0.12);
+}
+
+/* 提示条 */
+.note {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.n-warn { background: color-mix(in srgb, var(--warning) 10%, var(--surface)); }
+.n-critical { background: color-mix(in srgb, var(--critical) 9%, var(--surface)); }
+.n-info { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.n-good { background: color-mix(in srgb, var(--good) 9%, var(--surface)); }
+
+/* 项目卡与版本标签 */
+.proj .title { font-size: 16px; font-weight: 600; }
+.proj .sub { color: var(--ink-muted); }
+.tag {
+  border: 0;
+  padding: 3px 9px;
+  background: var(--plane);
+}
+.tag.on { background: color-mix(in srgb, var(--good) 12%, var(--surface)); color: var(--good); }
+.tag.off { background: var(--plane); color: var(--ink-muted); }
+.tag.warn { background: color-mix(in srgb, var(--warning) 14%, var(--surface)); color: color-mix(in srgb, var(--warning) 72%, var(--ink)); }
+.tag.bad { background: color-mix(in srgb, var(--critical) 12%, var(--surface)); color: var(--critical); }
+.tag.info { background: var(--accent-soft); color: var(--accent); }
+.tag.hw {
+  background: color-mix(in srgb, #8b5cf6 15%, var(--surface));
+  color: color-mix(in srgb, #8b5cf6 80%, var(--ink));
+}
+
+pre.log {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.overlay { background: rgba(15,23,42,0.42); backdrop-filter: blur(8px); }
+.modal {
+  border: 0;
+  border-radius: var(--radius-card);
+  box-shadow: 0 32px 80px -28px rgba(15,23,42,0.45);
+}
+.modal input[type=text].phrase, .modal .ports input {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--plane);
+}
+.modal .ports input.bad { box-shadow: 0 0 0 2px var(--critical); }
+.toast {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 20px 44px -20px rgba(15,23,42,0.35);
+}
+.toast.t-good { background: color-mix(in srgb, var(--good) 10%, var(--surface)); }
+.toast.t-info { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.toast.t-warn { background: color-mix(in srgb, var(--warning) 10%, var(--surface)); }
+.toast.t-critical { background: color-mix(in srgb, var(--critical) 10%, var(--surface)); }
+
+:where(button, a, input, summary):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  button, .toast { transition: none !important; }
+  button:hover:not(:disabled) { transform: none; }
+}
 </style>
 </head>
 <body>
@@ -456,6 +632,7 @@ function tagRow(p) {
   const [appLabel, appCls] = APP_STATE[p.app.state] || APP_STATE.unknown;
   const dbOn = p.db.state === 'running';
   return '<div class="tags">'
+    + (p.profile ? T(p.profile.label, p.profile.variant === 'hw' ? 'hw' : 'info') : T('版本未识别', 'off'))
     + (p.panel.running ? T('面板：运行中 :' + p.panel.port, 'on') : T('面板：未打开', 'off'))
     + T('应用：' + appLabel, appCls)
     + T('数据库：' + (dbOn ? '运行中 :' + p.db.port : '未运行'), dbOn ? 'on' : 'off')
@@ -553,7 +730,7 @@ function render(state) {
   const fingerprint = projects
     .map((p) => (p.error
       ? 'err|' + p.slug + '|' + p.error
-      : [p.slug, p.legacy, p.pending ? 'busy' : '', p.panel.running, p.panel.port, p.panel.staleLock,
+      : [p.slug, p.legacy, p.profile ? p.profile.variant : '', p.pending ? 'busy' : '', p.panel.running, p.panel.port, p.panel.staleLock,
          // 卡片「端口」那行渲染的是 p.ports.*，而 p.ports.* 本身不在指纹里（p.panel.port
          // 是另一回事）。今天两者同源所以看不出来，但「重新分配端口」正好让它变化——
          // 不并进来，改完端口卡片会一直显示旧数字，看着像没生效。
@@ -644,7 +821,9 @@ $('projectList').addEventListener('click', (ev) => {
 function showDetail(p) {
   if (!p) return report('detailNotes', 'warn', '这个项目已经不在列表里了。', 'detail', 'detail');
   const kv = [
-    ['名称', p.name], ['标识', p.slug], ['仓库目录', p.repoDir], ['运行目录', p.runtimeDir],
+    ['名称', p.name], ['标识', p.slug],
+    ['版本', p.profile ? p.profile.label + ' · ' + p.profile.provider + (p.profile.detectedFrom ? '（识别自 ' + p.profile.detectedFrom + '）' : '') : '未识别'],
+    ['仓库目录', p.repoDir], ['运行目录', p.runtimeDir],
     ['面板', p.panel.running ? ('运行中，PID ' + p.panel.pid + '，:' + p.panel.port) : (p.panel.staleLock ? '锁陈旧（进程已不在）' : '未运行')],
     ['应用', p.app.state + '，:' + p.app.port + (p.app.pid ? '，PID ' + p.app.pid : '')],
     ['数据库', p.db.mode + ' / ' + p.db.state + (p.db.version ? ' / PG ' + p.db.version : '') + ' / ' + (p.db.dsnLabel || '—')],

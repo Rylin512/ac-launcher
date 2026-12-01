@@ -23,6 +23,7 @@ import {
   ensureEnvFile,
   normalizeDbConfig,
   writeJson,
+  detectRepoProfile,
 } from './lib/config.mjs';
 import { json, fail, readBody, sse, createGuard, tokenSet, openBrowser, request } from './lib/http.mjs';
 import { lanIp, portFree, pickFreePort, processStartTime, pidAlive, httpProbe, tcpReachable, waitForPort } from './lib/sysinfo.mjs';
@@ -185,6 +186,9 @@ async function projectState(project) {
     addedAt: project.addedAt ?? null,
     lastOpenedAt: project.lastOpenedAt ?? null,
     repoOk,
+    // 自动识别项目版本：标准版（DeepSeek）/ 华为版（华为云 MaaS）。
+    // 中枢只做展示；真正的模型配置在面板里完成。
+    profile: repoOk ? detectRepoProfile(project.repoDir) : null,
     // 重分配端口进行中。界面据此禁用按钮；它也是「界面上那一堆停着的服务是
     // 我们正在动的，不是坏了」的唯一线索。
     pending: pendingFor(project.slug),

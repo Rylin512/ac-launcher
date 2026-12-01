@@ -30,6 +30,7 @@ import {
   writeJson,
   templatePlaceholders,
   SECRET_KEY_RE,
+  detectRepoProfile,
   // 端口 → 派生数据的三件套。实现在 lib/config.mjs，因为中枢的「重新分配端口」
   // 也要用同一份（端口一改，databaseUrl 与 .env 必须跟着改对）。下面有同名薄包装，
   // 所以本文件里那 ~15 个调用点一行都不用改。
@@ -237,6 +238,16 @@ async function collectState() {
 
   const env = envToObject(readEnvText(P));
   const tmplEnv = templatePlaceholders(P);
+  // 自动识别是标准版（DeepSeek）还是华为版（华为云 MaaS）。两版的部署链路相同，
+  // 只有模型环境变量不同；识别错了会拿另一版的键去要求用户，填了也永远显示未配置。
+  const profile = detectRepoProfile(P.repoDir);
+  const aiConfigured = Boolean(profile.keyName && env[profile.keyName]);
+  // 对面版本的模型键：填了它也没用（应用只读自己那一把），要明确提示。
+  const strayAiKeys = (profile.variant === 'hw'
+    ? ['DEEPSEEK_API_KEY']
+    : profile.variant === 'standard'
+      ? ['HUAWEI_MAAS_API_KEY']
+      : []).filter((k) => env[k]);
   const elevated = await isElevated();
   const warnings = [];
   if (cfg.dbMode === 'portable' && elevated) {
@@ -258,7 +269,26 @@ async function collectState() {
   if (cfg.databaseUrl && core && core.host !== '127.0.0.1' && core.host !== 'localhost') {
     warnings.push({ level: 'info', code: 'REMOTE_DB', text: `数据库位于 ${core.host}，请确认网络可达且防火墙放行。` });
   }
-  if (!env.DEEPSEEK_API_KEY) warnings.push({ level: 'info', code: 'NO_AI', text: '未配置 DEEPSEEK_API_KEY，AI 助手功能不可用（其余功能不受影响）。' });
+  if (profile.variant === 'unknown') {
+    warnings.push({
+      level: 'warn',
+      code: 'REPO_VARIANT_UNKNOWN',
+      text: '未能从仓库识别项目版本：.env.example 与 src/lib/agent/model.ts 里都没有模型配置。请确认仓库完整，或在「部署模式」卡片里手动核对环境变量。',
+    });
+  } else if (!aiConfigured) {
+    warnings.push({
+      level: 'info',
+      code: 'NO_AI',
+      text: `未配置 ${profile.keyName}（${profile.provider}），AI 助手功能不可用（其余功能不受影响）。`,
+    });
+  }
+  if (strayAiKeys.length && !aiConfigured) {
+    warnings.push({
+      level: 'warn',
+      code: 'AI_KEY_MISMATCH',
+      text: `当前仓库识别为${profile.label}（${profile.provider}），但 .env 里只有 ${strayAiKeys.join('、')}。应用不会读取另一版本的密钥，请改填 ${profile.keyName}。`,
+    });
+  }
   if (!env.FEISHU_APP_ID || !env.FEISHU_APP_SECRET) warnings.push({ level: 'info', code: 'NO_FEISHU', text: '未配置飞书应用，飞书登录与消息提醒不可用。' });
   if (!dep.standaloneReady(P)) warnings.push({ level: 'warn', code: 'NOT_BUILT', text: '尚未构建。请在向导里完成首次部署。' });
 
@@ -339,6 +369,17 @@ async function collectState() {
       mirror: cfg.mirror,
       dbMode: cfg.dbMode,
       builtAt: cfg.builtAt,
+      // 版本画像与 AI 配置状态：界面据此进入标准版 / 华为版对应的配置模式。
+      repoVariant: profile.variant,
+      repoVariantLabel: profile.label,
+      repoDetectedFrom: profile.detectedFrom ?? null,
+      aiProvider: profile.provider,
+      aiConfigured,
+      aiKeyName: profile.keyName,
+      aiBaseUrl: profile.baseUrlKey ? env[profile.baseUrlKey] || profile.defaultBaseUrl : null,
+      aiModel: profile.modelKey ? env[profile.modelKey] || profile.defaultModel : null,
+      aiConsoleUrl: profile.consoleUrl,
+      // 兼容旧字段：面板之外若有脚本读它，仍能拿到标准版的状态。
       deepseekConfigured: Boolean(env.DEEPSEEK_API_KEY),
       feishuConfigured: Boolean(env.FEISHU_APP_ID && env.FEISHU_APP_SECRET),
       envPath: P.envFile,

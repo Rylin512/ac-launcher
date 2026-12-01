@@ -8,33 +8,45 @@
 /* ---------- 设计令牌 ---------- */
 :root, :root[data-theme="light"] {
   color-scheme: light;
-  --plane:        #f9f9f7;
-  --surface:      #fcfcfb;
-  --ink:          #0b0b0b;
-  --ink-2:        #52514e;
-  --ink-muted:    #898781;
-  --hairline:     rgba(11,11,11,0.10);
-  --grid:         #e1e0d9;
-  --accent:       #2a78d6;
-  --accent-soft:  #cde2fb;
-  --good:         #0ca30c;
-  --warning:      #fab219;
-  --serious:      #ec835a;
-  --critical:     #d03b3b;
-  --shadow:       0 1px 2px rgba(11,11,11,0.05);
+  /* 柔和界面风：与 AgileCampus 应用同一套色板与形状 */
+  --plane:        #f1f5f9;
+  --surface:      #ffffff;
+  --ink:          #1f2937;
+  --ink-2:        #475569;
+  --ink-muted:    #64748b;
+  --hairline:     #e6ebf3;
+  --grid:         #e8eef6;
+  --accent:       #6366f1;
+  --accent-soft:  #eef2ff;
+  --good:         #10b981;
+  --warning:      #f59e0b;
+  --serious:      #f97316;
+  --critical:     #ef4444;
+  --shadow:       0 12px 32px rgba(148,163,184,0.25);
+  --shadow-sm:    0 8px 20px -14px rgba(100,116,139,0.45);
+  --shadow-accent:0 10px 24px rgba(99,102,241,0.25);
+  --radius-card:  24px;
+  --radius:       16px;
+  --soft-ease:    cubic-bezier(0.22, 0.72, 0.28, 1);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --plane:        #0d0d0d;
-  --surface:      #1a1a19;
-  --ink:          #ffffff;
-  --ink-2:        #c3c2b7;
-  --ink-muted:    #898781;
-  --hairline:     rgba(255,255,255,0.10);
-  --grid:         #2c2c2a;
-  --accent:       #3987e5;
-  --accent-soft:  #184f95;
-  --shadow:       0 1px 2px rgba(0,0,0,0.4);
+  --plane:        #0f172a;
+  --surface:      #1e293b;
+  --ink:          #f1f5f9;
+  --ink-2:        #cbd5e1;
+  --ink-muted:    #94a3b8;
+  --hairline:     rgba(148,163,184,0.16);
+  --grid:         #334155;
+  --accent:       #818cf8;
+  --accent-soft:  rgba(99,102,241,0.18);
+  --good:         #34d399;
+  --warning:      #fbbf24;
+  --serious:      #fb923c;
+  --critical:     #f87171;
+  --shadow:       0 16px 36px rgba(2,6,23,0.45);
+  --shadow-sm:    0 10px 24px -14px rgba(2,6,23,0.7);
+  --shadow-accent:0 12px 28px rgba(99,102,241,0.28);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -387,6 +399,243 @@ details { margin-top: 14px; }
 summary { cursor: pointer; font-size: 13px; font-weight: 650; color: var(--ink-2); padding: 4px 0; }
 footer { margin-top: 26px; font-size: 12px; color: var(--ink-muted); line-height: 1.9; }
 .hidden { display: none !important; }
+
+/* ============================================================
+   柔和界面风（Soft UI）适配层
+   与 AgileCampus 应用同一套色板 / 圆角 / 柔光阴影。
+   ============================================================ */
+body {
+  background-color: var(--plane);
+  background-image:
+    radial-gradient(48% 38% at 6% -6%, rgba(99,102,241,0.10), transparent 62%),
+    radial-gradient(42% 34% at 96% 0%, rgba(236,72,153,0.07), transparent 62%),
+    radial-gradient(46% 36% at 82% 104%, rgba(16,185,129,0.06), transparent 62%);
+  background-attachment: fixed;
+  font-family: Inter, "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
+}
+:root[data-theme="dark"] body {
+  background-image:
+    radial-gradient(48% 38% at 6% -6%, rgba(129,140,248,0.12), transparent 62%),
+    radial-gradient(42% 34% at 96% 0%, rgba(236,72,153,0.06), transparent 62%),
+    radial-gradient(46% 36% at 82% 104%, rgba(16,185,129,0.05), transparent 62%);
+}
+.wrap { max-width: 1200px; padding: 24px 24px 64px; }
+header.top { padding: 18px 0 22px; }
+.brand { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.brand small { font-size: 12px; color: var(--ink-muted); }
+
+/* 状态胶囊 / 卡片 */
+.pill {
+  border: 0;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: var(--shadow-sm);
+}
+.s-info .dot { background: var(--accent); }
+.s-hw .dot { background: #8b5cf6; }
+.card {
+  border: 0;
+  border-radius: var(--radius-card);
+  padding: 22px 24px;
+  box-shadow: var(--shadow);
+}
+.card > h2 { color: var(--ink); font-size: 15px; font-weight: 600; margin-bottom: 16px; }
+
+/* 部署模式卡：自动识别的标准版 / 华为版 */
+.mode-card {
+  background-image: linear-gradient(135deg, rgba(99,102,241,0.09), rgba(236,72,153,0.05));
+}
+:root[data-theme="dark"] .mode-card {
+  background-image: linear-gradient(135deg, rgba(129,140,248,0.12), rgba(236,72,153,0.06));
+}
+.mode-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 32px;
+  margin-top: 14px;
+}
+.mode-card .row { padding: 5px 0; }
+@media (max-width: 720px) {
+  .mode-rows { grid-template-columns: 1fr; gap: 0; }
+}
+.mode-key-edit {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.mode-key-edit input { flex: 1; min-width: 220px; }
+.ai-key-row { background: var(--accent-soft); }
+.ai-key-row td { font-weight: 600; }
+
+/* 按钮：柔和圆角 + 彩色柔光，hover 上浮、按下内凹 */
+button {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-sm);
+  transition:
+    transform 0.3s var(--soft-ease),
+    box-shadow 0.3s var(--soft-ease),
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px -16px rgba(99,102,241,0.45);
+}
+button:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+  box-shadow: inset 0 3px 8px rgba(99,102,241,0.16);
+}
+button.primary {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: var(--shadow-accent);
+}
+button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 86%, #000);
+  color: #fff;
+  transform: translateY(-3px);
+  box-shadow: 0 18px 32px rgba(99,102,241,0.35);
+}
+button.danger { background: var(--surface); color: var(--critical); }
+button.danger:hover:not(:disabled) { background: var(--critical); color: #fff; }
+button.sm { border-radius: var(--radius); }
+a.alinkbtn {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition:
+    transform 0.3s var(--soft-ease),
+    box-shadow 0.3s var(--soft-ease),
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+a.alinkbtn:hover {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+  text-decoration: none;
+  transform: translateY(-2px);
+}
+
+/* 表单：雾灰底、无描边、16px 圆角，聚焦时白底 + 靛蓝外环 */
+select, input[type=text], input[type=password], input[type=number],
+.modal input[type=text].phrase, .modal .ports input {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--plane);
+  color: var(--ink);
+  transition: background-color 0.3s ease, box-shadow 0.3s ease;
+}
+select:focus, input:focus {
+  outline: none;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 4px rgba(99,102,241,0.18),
+    0 10px 26px rgba(99,102,241,0.12);
+}
+.modal .ports input.bad { box-shadow: 0 0 0 2px var(--critical); }
+
+/* 提示条：整块淡色底 + 圆形图标，不再用左边那道硬线 */
+.note {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.n-warn { background: color-mix(in srgb, var(--warning) 10%, var(--surface)); }
+.n-critical { background: color-mix(in srgb, var(--critical) 9%, var(--surface)); }
+.n-info { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
+.n-good { background: color-mix(in srgb, var(--good) 9%, var(--surface)); }
+
+/* 任务进度 / 检修 / 弹窗 / 浮窗 */
+.op-live {
+  border: 0;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: 0 18px 40px -24px rgba(99,102,241,0.45);
+}
+.op-live.is-running { background: var(--accent-soft); }
+.op-live.is-good { background: color-mix(in srgb, var(--good) 10%, var(--surface)); }
+.op-live.is-bad { background: color-mix(in srgb, var(--critical) 10%, var(--surface)); }
+.op-live.is-muted { background: var(--surface); }
+.op-live-err { border: 0; border-radius: 14px; background: color-mix(in srgb, var(--critical) 10%, var(--surface)); }
+.op-bar { border-radius: 999px; height: 8px; }
+.op-bar-fill { border-radius: 999px; background: linear-gradient(90deg, #818cf8, #6366f1); }
+
+.meter .track { height: 8px; border-radius: 999px; background: var(--grid); }
+.meter .fill { border-radius: 999px; background: linear-gradient(90deg, #818cf8, #6366f1); }
+.meter.is-high .fill { background: linear-gradient(90deg, #fbbf24, #f59e0b); }
+.meter.is-critical .fill { background: linear-gradient(90deg, #f87171, #ef4444); }
+
+.step {
+  border: 0;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.step.done { background: color-mix(in srgb, var(--good) 10%, var(--surface)); color: var(--good); }
+.step.running { background: var(--accent-soft); color: var(--accent); }
+.step.failed { background: color-mix(in srgb, var(--critical) 10%, var(--surface)); color: var(--critical); }
+
+.doc-row {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.doc-row.lv-fail, .doc-row.lv-warn, .doc-row.is-destructive { border: 0; }
+.doc-row.lv-fail { background: color-mix(in srgb, var(--critical) 8%, var(--surface)); }
+.doc-row.lv-warn { background: color-mix(in srgb, var(--warning) 9%, var(--surface)); }
+
+.overlay { background: rgba(15,23,42,0.42); backdrop-filter: blur(8px); }
+.modal {
+  border: 0;
+  border-radius: var(--radius-card);
+  box-shadow: 0 32px 80px -28px rgba(15,23,42,0.45);
+}
+.modal.tut code { border: 0; border-radius: 8px; background: var(--plane); }
+
+.toast {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 20px 44px -20px rgba(15,23,42,0.35);
+}
+.toast.t-good { background: color-mix(in srgb, var(--good) 10%, var(--surface)); }
+.toast.t-info { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.toast.t-warn { background: color-mix(in srgb, var(--warning) 10%, var(--surface)); }
+.toast.t-critical { background: color-mix(in srgb, var(--critical) 10%, var(--surface)); }
+
+pre.log {
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+th { background: var(--plane); }
+th, td { border-bottom: 1px solid var(--grid); }
+details { margin-top: 18px; }
+summary { padding: 8px 10px; border-radius: 12px; }
+
+:where(button, a, input, select, summary):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  button, a.alinkbtn, .op-live, .toast { transition: none !important; }
+  button:hover:not(:disabled), a.alinkbtn:hover { transform: none; }
+}
 </style>
 </head>
 <body>
@@ -398,11 +647,37 @@ footer { margin-top: 26px; font-size: 12px; color: var(--ink-muted); line-height
   <header class="top">
     <div class="brand">AgileCampus 控制台<small>部署与运维</small></div>
     <span class="spacer"></span>
+    <span id="repoPill" class="pill s-info"><span class="dot"></span><span id="repoPillText">识别版本…</span></span>
     <span id="appPill" class="pill s-serious"><span class="dot"></span><span id="appPillText">读取中…</span></span>
     <button class="sm" id="themeBtn" type="button">切换主题</button>
   </header>
 
   <div class="notes" id="notes"></div>
+
+  <!-- 部署模式：从仓库的 .env.example / src/lib/agent/model.ts 自动识别
+       标准版（DeepSeek）或华为版（华为云 MaaS），并把该版本需要的模型配置摆到最上面。 -->
+  <div class="card mode-card" id="modeCard" style="margin-top:14px">
+    <h2>部署模式
+      <span class="spacer"></span>
+      <span class="muted" id="modeStatus">识别中…</span>
+    </h2>
+    <div class="muted" id="modeHint" style="line-height:1.75">正在读取仓库的模型配置…</div>
+    <div class="mode-rows">
+      <div class="row"><span class="k">版本</span><span class="v" id="modeVariant">—</span></div>
+      <div class="row"><span class="k">模型服务</span><span class="v" id="modeProvider">—</span></div>
+      <div class="row"><span class="k">API Key</span><span class="v mono" id="modeKey">—</span></div>
+      <div class="row"><span class="k">Base URL</span><span class="v mono" id="modeBaseUrl">—</span></div>
+      <div class="row"><span class="k">模型</span><span class="v mono" id="modeModel">—</span></div>
+    </div>
+    <div class="mode-key-edit">
+      <input type="password" id="modeApiKey" autocomplete="off" spellcheck="false" placeholder="粘贴当前版本需要的 API Key（只写不显示）">
+      <button class="primary" id="btnSaveAiKey" type="button">保存密钥</button>
+    </div>
+    <div class="actions" style="margin-top:12px">
+      <button id="btnModeEnv" type="button">在环境变量里编辑</button>
+      <a class="alinkbtn" id="modeConsole" href="#" target="_blank" rel="noopener noreferrer">打开模型控制台 ↗</a>
+    </div>
+  </div>
 
   <!-- KPI 状态卡 -->
   <div class="grid4" style="margin-top:14px">
@@ -918,6 +1193,8 @@ const APP_STATE = {
   unknown:   ['s-serious',  '状态未知'],
 };
 let lastState = null;
+// 当前版本的模型密钥名：loadEnv() 用它高亮「该填的那一行」。
+let currentAiKeyName = null;
 
 /**
  * 操作按钮的统一锁。
@@ -999,6 +1276,45 @@ function render(state) {
     level: LV[w.level] || 'info',
     text: w.text,
   })));
+
+  // ---- 部署模式：后端已按仓库模板识别出版本，这里只负责把当前模式摆清楚 ----
+  const cfg = state.config;
+  const known = cfg.repoVariant && cfg.repoVariant !== 'unknown';
+  const aiOk = Boolean(cfg.aiConfigured);
+  const variantLabel = cfg.repoVariantLabel || '版本未识别';
+  $('repoPill').className = 'pill ' + (known ? (cfg.repoVariant === 'hw' ? 's-hw' : 's-info') : 's-warning');
+  $('repoPillText').textContent = variantLabel + (known && cfg.aiProvider ? ' · ' + cfg.aiProvider : '');
+  $('modeStatus').textContent = aiOk ? '已配置' : known ? '待配置 API Key' : '需要人工确认';
+  $('modeStatus').style.color = aiOk ? 'var(--good)' : known ? 'var(--warning)' : 'var(--critical)';
+  $('modeVariant').textContent = known
+    ? variantLabel + (cfg.repoDetectedFrom ? '（识别自 ' + cfg.repoDetectedFrom + '）' : '')
+    : '未识别';
+  $('modeProvider').textContent = cfg.aiProvider || '—';
+  $('modeKey').textContent = cfg.aiKeyName || '—';
+  $('modeBaseUrl').textContent = cfg.aiBaseUrl || '—';
+  $('modeModel').textContent = cfg.aiModel || '—';
+  $('modeHint').textContent = known
+    ? (aiOk
+        ? '已检测到当前版本的模型密钥。修改后需重启应用才生效。'
+        : '当前版本需要 ' + cfg.aiKeyName + '；填好后 AI 助手即可使用。')
+    : '未从仓库中识别到模型配置。请确认仓库完整，或直接在下方「环境变量」里核对。';
+  currentAiKeyName = cfg.aiKeyName || null;
+  $('modeApiKey').placeholder = currentAiKeyName
+    ? '粘贴 ' + currentAiKeyName + '（只写不显示）'
+    : '粘贴当前版本需要的 API Key（只写不显示）';
+  const consoleBtn = $('modeConsole');
+  if (cfg.aiConsoleUrl) {
+    consoleBtn.href = cfg.aiConsoleUrl;
+    consoleBtn.classList.remove('hidden');
+  } else {
+    consoleBtn.removeAttribute('href');
+    consoleBtn.classList.add('hidden');
+  }
+  // env 表可能比第一次 state 更晚加载；每轮都按当前密钥名重新上高亮。
+  document.querySelectorAll('#envBody tbody tr').forEach((tr) => {
+    const key = tr.querySelector('td.k');
+    tr.classList.toggle('ai-key-row', Boolean(cfg.aiKeyName && key && key.textContent === cfg.aiKeyName));
+  });
 
   $('cfgRuntimeDir').textContent = state.panel.runtimeDir;
   $('cfgRepoDir').textContent = state.panel.repoDir;
@@ -1372,6 +1688,31 @@ function closeFeishuGuide() { $('feishuOverlay').classList.add('hidden'); }
 $('btnFeishuGuide').onclick = () => $('feishuOverlay').classList.remove('hidden');
 $('btnFeishuClose').onclick = closeFeishuGuide;
 $('btnFeishuEnv').onclick = () => goTo('envBody');
+$('btnModeEnv').onclick = () => goTo('envBody');
+$('btnSaveAiKey').onclick = async () => {
+  const input = $('modeApiKey');
+  const value = input.value.trim();
+  if (!currentAiKeyName) {
+    report('cfgNotes', 'warn', '当前仓库版本尚未识别，无法确定该写哪个模型密钥。请先在下方环境变量里核对。', 'env', 'ai-key');
+    return;
+  }
+  if (!value) {
+    report('cfgNotes', 'warn', '请先粘贴 ' + currentAiKeyName + ' 的值。', 'env', 'ai-key');
+    return;
+  }
+  const btn = $('btnSaveAiKey');
+  btn.disabled = true;
+  try {
+    await api('/api/env', { method: 'PUT', body: { set: { [currentAiKeyName]: value } } });
+    input.value = '';
+    report('cfgNotes', 'good', `已写入 .env：${currentAiKeyName}。改动需重启应用才生效。`, 'env', 'ai-key');
+    loadEnv(false).catch(() => {});
+  } catch (err) {
+    report('cfgNotes', 'critical', '写入模型密钥失败：' + err.message, 'env', 'ai-key');
+  } finally {
+    btn.disabled = false;
+  }
+};
 $('feishuOverlay').onclick = (e) => { if (e.target === $('feishuOverlay')) closeFeishuGuide(); };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('feishuOverlay').classList.contains('hidden')) closeFeishuGuide();
@@ -1946,6 +2287,8 @@ async function loadEnv(reveal) {
   const tb = t.querySelector('tbody');
   for (const e of r.entries) {
     const tr = document.createElement('tr');
+    // 当前版本的模型密钥：底色高亮，省得在几十个键里找。
+    if (currentAiKeyName && e.key === currentAiKeyName) tr.className = 'ai-key-row';
     const td1 = document.createElement('td');
     td1.className = 'k';
     td1.textContent = e.key;
@@ -2243,9 +2586,9 @@ function bind() {
 }
 
 try {
+  // 新版默认浅色（与 AgileCampus 一致）；只有用户主动切过深色才沿用。
   const saved = localStorage.getItem('ac-theme');
   if (saved) document.documentElement.dataset.theme = saved;
-  else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
 } catch {}
 
 bind();
