@@ -39,7 +39,8 @@
   --hairline:     rgba(148,163,184,0.16);
   --grid:         #334155;
   --accent:       #818cf8;
-  --accent-soft:  rgba(99,102,241,0.18);
+  /* 不透明：吸顶进度条会盖在滚动內容上，半透明底会把下方文字透上来 */
+  --accent-soft:  #272c52;
   --good:         #34d399;
   --warning:      #fbbf24;
   --serious:      #fb923c;
@@ -566,7 +567,9 @@ select:focus, input:focus {
   background: var(--surface);
   box-shadow: 0 18px 40px -24px rgba(99,102,241,0.45);
 }
-.op-live.is-running { background: var(--accent-soft); }
+/* 吸顶进度条必须是**不透明**底：running 态以前直接用 --accent-soft（深色下是
+   rgba），滚动时下面的日志会透上来，和进度文字叠在一起。用 surface 做底再掺主色。 */
+.op-live.is-running { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 .op-live.is-good { background: color-mix(in srgb, var(--good) 10%, var(--surface)); }
 .op-live.is-bad { background: color-mix(in srgb, var(--critical) 10%, var(--surface)); }
 .op-live.is-muted { background: var(--surface); }
@@ -653,31 +656,6 @@ summary { padding: 8px 10px; border-radius: 12px; }
   </header>
 
   <div class="notes" id="notes"></div>
-
-  <!-- 部署模式：从仓库的 .env.example / src/lib/agent/model.ts 自动识别
-       标准版（DeepSeek）或华为版（华为云 MaaS），并把该版本需要的模型配置摆到最上面。 -->
-  <div class="card mode-card" id="modeCard" style="margin-top:14px">
-    <h2>部署模式
-      <span class="spacer"></span>
-      <span class="muted" id="modeStatus">识别中…</span>
-    </h2>
-    <div class="muted" id="modeHint" style="line-height:1.75">正在读取仓库的模型配置…</div>
-    <div class="mode-rows">
-      <div class="row"><span class="k">版本</span><span class="v" id="modeVariant">—</span></div>
-      <div class="row"><span class="k">模型服务</span><span class="v" id="modeProvider">—</span></div>
-      <div class="row"><span class="k">API Key</span><span class="v mono" id="modeKey">—</span></div>
-      <div class="row"><span class="k">Base URL</span><span class="v mono" id="modeBaseUrl">—</span></div>
-      <div class="row"><span class="k">模型</span><span class="v mono" id="modeModel">—</span></div>
-    </div>
-    <div class="mode-key-edit">
-      <input type="password" id="modeApiKey" autocomplete="off" spellcheck="false" placeholder="粘贴当前版本需要的 API Key（只写不显示）">
-      <button class="primary" id="btnSaveAiKey" type="button">保存密钥</button>
-    </div>
-    <div class="actions" style="margin-top:12px">
-      <button id="btnModeEnv" type="button">在环境变量里编辑</button>
-      <a class="alinkbtn" id="modeConsole" href="#" target="_blank" rel="noopener noreferrer">打开模型控制台 ↗</a>
-    </div>
-  </div>
 
   <!-- KPI 状态卡 -->
   <div class="grid4" style="margin-top:14px">
@@ -806,6 +784,32 @@ summary { padding: 8px 10px; border-radius: 12px; }
        折叠起来等于每次都要多点一下才看得到；而这块内容本身不占多少高度。 -->
   <details open>
     <summary>设置与配置</summary>
+
+    <!-- 部署模式：设置区第一张卡。从仓库的 .env.example / src/lib/agent/model.ts
+         自动识别标准版（DeepSeek）或华为版（华为云 MaaS），并摆出该版本的模型配置。 -->
+    <div class="card mode-card" id="modeCard" style="margin-top:10px">
+      <h2>部署模式
+        <span class="spacer"></span>
+        <span class="muted" id="modeStatus">识别中…</span>
+      </h2>
+      <div class="muted" id="modeHint" style="line-height:1.75">正在读取仓库的模型配置…</div>
+      <div class="mode-rows">
+        <div class="row"><span class="k">版本</span><span class="v" id="modeVariant">—</span></div>
+        <div class="row"><span class="k">模型服务</span><span class="v" id="modeProvider">—</span></div>
+        <div class="row"><span class="k">API Key</span><span class="v mono" id="modeKey">—</span></div>
+        <div class="row"><span class="k">Base URL</span><span class="v mono" id="modeBaseUrl">—</span></div>
+        <div class="row"><span class="k">模型</span><span class="v mono" id="modeModel">—</span></div>
+      </div>
+      <div class="mode-key-edit">
+        <input type="password" id="modeApiKey" autocomplete="off" spellcheck="false" placeholder="粘贴当前版本需要的 API Key（只写不显示）">
+        <button class="primary" id="btnSaveAiKey" type="button">保存密钥</button>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button id="btnModeEnv" type="button">在环境变量里编辑</button>
+        <a class="alinkbtn" id="modeConsole" href="#" target="_blank" rel="noopener noreferrer">打开模型控制台 ↗</a>
+      </div>
+    </div>
+
     <div class="card" style="margin-top:10px">
       <h2>运行参数</h2>
       <div class="grid4">
