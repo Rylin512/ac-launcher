@@ -747,13 +747,50 @@ async function moveProjectRuntime(project, targetDir, { restart = true } = {}) {
   const targetWasEmptyDir = fs.existsSync(target);
   if (targetWasEmptyDir) fs.rmdirSync(target);
 
+  // 移动失败时旧目录还在（rename 原子、复制失败会先清掉半成品）。
+  // 这时不能把服务丢在停止状态——按移动前的状态把它们从旧位置拉起来。
+  async function resumeOldServices() {
+    if (!restart) return;
+    let dbBack = !dbWasRunning;
+    if (dbWasRunning) {
+      try {
+        await startPortable(P, cfg, job);
+        dbBack = true;
+      } catch (e2) {
+        warnings.push('移动失败后，原位置的数据库也没能重新启动：' + e2.message);
+      }
+    }
+    if (appWasRunning && dbBack) {
+      try {
+        const child = startApp(P, cfg, (m) => job.line('out', String(m)));
+        if (!(await waitForPort(cfg.appPort, true, { timeout: 60000, interval: 400 }))) {
+          throw new Error(`端口 ${cfg.appPort} 在 60 秒内没有就绪`);
+        }
+        await recordStarted(P, cfg, child.pid);
+      } catch (e2) {
+        warnings.push('移动失败后，原位置的应用也没能重新启动：' + e2.message);
+      }
+    }
+    if (panelWasRunning) {
+      try {
+        await openProject(project);
+      } catch (e2) {
+        warnings.push('移动失败后，控制面板也没能重新拉起：' + e2.message);
+      }
+    }
+  }
+
   let moveMode = 'rename';
   try {
     await fs.promises.rename(oldRuntime, target);
   } catch (e) {
     if (e.code !== 'EXDEV') {
       if (targetWasEmptyDir) fs.mkdirSync(target, { recursive: true });
-      throw new Error(`移动目录失败：${e.message}。若提示文件被占用，请关闭杀毒软件对该目录的扫描后重试。`);
+      await resumeOldServices();
+      throw new Error(
+        `移动目录失败：${e.message}。若提示文件被占用，请关闭杀毒软件对该目录的扫描后重试。` +
+          (warnings.length ? `（恢复情况：${warnings.join('；')}）` : ''),
+      );
     }
     moveMode = 'copy';
     job.line('out', `跨硬盘移动：复制 ${oldRuntime} → ${target}（大目录可能需要几分钟）…`);
@@ -781,7 +818,10 @@ async function moveProjectRuntime(project, targetDir, { restart = true } = {}) {
       try {
         await fs.promises.rm(target, { recursive: true, force: true });
       } catch {}
-      throw e;
+      await resumeOldServices();
+      throw new Error(
+        `${e.message}${warnings.length ? `（恢复情况：${warnings.join('；')}）` : ''}`,
+      );
     }
   }
 
@@ -803,7 +843,11 @@ async function moveProjectRuntime(project, targetDir, { restart = true } = {}) {
     const mapped = remapUnder(nextCfg.repoDir, oldRuntime, target);
     if (mapped !== nextCfg.repoDir) {
       nextCfg.repoDir = mapped;
-      saveConfig(NP, nextCfg);
+      try {
+        saveConfig(NP, nextCfg);
+      } catch (e) {
+        warnings.push('目录已移动，但面板配置里的仓库路径没写成功：' + e.message);
+      }
     }
   }
   // 面板的锁文件是易失的；搬过去后留一份带旧 PID 的锁，只会让下一次启动多一层误判。
