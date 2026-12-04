@@ -428,7 +428,13 @@ pre.log {
       <input type="text" id="addName" placeholder="显示名，可留空">
       <button class="primary" id="addBtn" type="button">添加并分配端口</button>
     </div>
-    <div class="notes" id="addNotes"></div>
+    <!-- 迁移包：只解源码并登记。数据库与附件等面板打开后，用面板里的「导入迁移包」还原。 -->
+    <div class="toolbar" style="margin-top:10px">
+      <input type="text" class="wide" id="importArchive" placeholder="迁移包路径（.acmigrate）">
+      <input type="text" id="importParent" placeholder="解包到…（留空 = 桌面）">
+      <button class="primary" id="importBtn" type="button">从迁移包解包并登记</button>
+    </div>
+    <div class="notes" id="importNotes"></div>
   </div>
 
   <div class="grid4" id="projectList"></div>
@@ -883,6 +889,29 @@ $('addBtn').onclick = async () => {
   }
 };
 $('addRepoDir').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('addBtn').click(); });
+
+/* ---------- 从迁移包登记项目 ---------- */
+$('importBtn').onclick = async () => {
+  const archivePath = $('importArchive').value.trim();
+  const parentDir = $('importParent').value.trim();
+  if (!archivePath) return report('importNotes', 'warn', '请先填迁移包路径。', 'add', 'import');
+  $('importBtn').disabled = true;
+  report('importNotes', 'info', '正在解包源码并登记项目…（完整包可能较大，请稍候）', 'add', 'import');
+  try {
+    const r = await api('/api/projects/import', { method: 'POST', body: { archivePath, parentDir } });
+    report('importNotes', 'good',
+      '已登记 ' + r.project.name + '，源码解到 ' + r.dest + '。端口：面板 ' + r.project.ports.panel
+      + '、应用 ' + r.project.ports.app + '、数据库 ' + r.project.ports.pg
+      + '。下一步：打开它的控制面板，用「迁移与部署 → 导入迁移包」还原数据库（和附件）。',
+      'add', 'import');
+    $('importArchive').value = '';
+    $('importParent').value = '';
+  } catch (e) {
+    report('importNotes', 'critical', '解包登记失败：' + e.message, 'add', 'import');
+  } finally {
+    $('importBtn').disabled = false;
+  }
+};
 
 /* ---------- 清盘二次确认 ---------- */
 const PURGE_PHRASE = '删除项目';

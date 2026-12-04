@@ -639,6 +639,54 @@ summary { padding: 8px 10px; border-radius: 12px; }
   button, a.alinkbtn, .op-live, .toast { transition: none !important; }
   button:hover:not(:disabled), a.alinkbtn:hover { transform: none; }
 }
+
+/* 局域网提示：应用卡里一个 i 按钮 + hover 气泡，不再占顶部一整条提示 */
+.info-dot {
+  position: relative;
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+  vertical-align: middle;
+}
+.info-dot::after {
+  content: attr(data-tip);
+  position: absolute;
+  right: -8px;
+  top: calc(100% + 8px);
+  z-index: 100;
+  width: 240px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-ink-soft);
+  box-shadow: 0 18px 40px -20px rgba(15, 23, 42, 0.35);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+  text-align: left;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-3px);
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
+  pointer-events: none;
+}
+.info-dot:hover::after,
+.info-dot:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
 </style>
 </head>
 <body>
@@ -663,7 +711,7 @@ summary { padding: 8px 10px; border-radius: 12px; }
     <div class="card">
       <h2>应用服务</h2>
       <div class="row"><span class="k">地址</span><span class="v"><a id="appUrl" href="#" target="_blank">—</a></span></div>
-      <div class="row"><span class="k">局域网</span><span class="v" id="appLan">—</span></div>
+      <div class="row"><span class="k">局域网</span><span class="v"><span id="appLan">—</span><button type="button" class="info-dot" id="lanInfo" aria-label="局域网访问提示" data-tip="局域网访问需要 Windows 防火墙放行 node.exe；若局域网打不开，请检查系统弹窗授权。">i</button></span></div>
       <div class="row"><span class="k">进程 / 端口</span><span class="v mono" id="appPid">—</span></div>
       <div class="row"><span class="k">已运行</span><span class="v mono" id="appUptime">—</span></div>
       <div class="row"><span class="k">HTTP 探针</span><span class="v mono" id="appHttp">—</span></div>
@@ -749,6 +797,52 @@ summary { padding: 8px 10px; border-radius: 12px; }
       <button class="danger" id="btnStopAll" type="button">全部停止并退出面板</button>
     </div>
     <div class="notes" id="opNotes"></div>
+  </div>
+
+  <!-- 迁移与备份。
+       包 = 源码（不含 .env / node_modules / .next）+ 数据库 dump + 上传附件。
+       目标设备用「导入迁移包」还原；完整包会重建前端再启动。
+       两件危险事在这里各有一道闸：导出不会覆盖已有包（除非目标不存在会直接写），
+       导入必须输入确认短语，而且明确告诉用户目标库会被删掉重建。 -->
+  <div class="card" id="migrateCard" style="margin-top:14px">
+    <h2>迁移与部署 <span class="muted" style="font-size:12px;font-weight:400">把当前部署打包带到另一台设备</span></h2>
+    <div class="grid4">
+      <label><span class="k">导出内容</span>
+        <select id="migrateExportMode">
+          <option value="full">完整部署（源码 + 数据库 + 上传附件）</option>
+          <option value="db">仅数据库</option>
+        </select>
+      </label>
+      <label><span class="k">导出到（留空 = 桌面自动命名）</span>
+        <input type="text" id="migrateOutPath" placeholder="例如 D:\\备份\\agilecampus.acmigrate" spellcheck="false">
+      </label>
+    </div>
+    <div class="actions" style="margin-top:12px">
+      <button class="primary" id="btnMigrateExport" type="button">导出迁移包</button>
+    </div>
+    <div class="notes" id="migrateExportNotes"></div>
+
+    <hr style="border:0;border-top:1px solid var(--hairline);margin:16px 0">
+
+    <div class="grid4">
+      <label><span class="k">导入方式</span>
+        <select id="migrateImportMode">
+          <option value="full">完整部署（替换源码、附件与数据库）</option>
+          <option value="db">仅数据库（保留本机源码与附件）</option>
+        </select>
+      </label>
+      <label><span class="k">迁移包路径</span>
+        <input type="text" id="migrateArchivePath" placeholder="例如 D:\\备份\\agilecampus.acmigrate" spellcheck="false">
+      </label>
+    </div>
+    <div class="actions" style="margin-top:12px">
+      <button class="danger" id="btnMigrateImport" type="button">导入迁移包…</button>
+    </div>
+    <div class="notes" id="migrateImportNotes"></div>
+    <div class="muted" style="margin-top:10px;line-height:1.7">
+      迁移包不含 <span class="mono">.env</span> 与面板配置：目标设备保留自己的端口、数据库密码和模型 API Key。
+      完整导入会先用包里的数据库覆盖目标库（<b>目标库现有数据会消失</b>），再重建前端并启动。
+    </div>
   </div>
 
   <!-- 任务面板 -->
@@ -894,6 +988,32 @@ summary { padding: 8px 10px; border-radius: 12px; }
   确认短语由后端校验（见 panel.mjs 的 db-reset），这里输入框只负责让用户
   慢下来、并且没法靠点一下就把数据抹掉。
 -->
+<!-- 导入迁移包的确认框。和重置数据库同一个道理：真正危险的是「目标库会被覆盖」，
+     所以先把包里的清单摆出来，再要求输入确认短语，而不是点一下就开始。 -->
+<div class="overlay hidden" id="migrateOverlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="migrateTitle">
+    <h2 id="migrateTitle">导入迁移包</h2>
+    <div class="sub" id="migrateSummary">正在读取迁移包…</div>
+    <div class="notes" id="migrateWarn"></div>
+
+    <div class="field">
+      <span class="k">
+        请输入确认短语 <b class="mono">导入迁移包</b> 后，下方按钮才会解锁：
+      </span>
+      <input type="text" class="phrase" id="migratePhrase" autocomplete="off" spellcheck="false" placeholder="在此原样输入">
+    </div>
+
+    <label class="chk ak">
+      <input type="checkbox" id="migrateAck"> 我确认目标数据库将被包里的数据覆盖，现有业务数据会丢失
+    </label>
+
+    <div class="foot">
+      <button id="btnMigrateCancel" type="button">取消</button>
+      <button class="danger" id="btnMigrateConfirm" type="button" disabled>确认导入</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay hidden" id="resetOverlay">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="resetTitle">
     <h2 id="resetTitle">重置数据库</h2>
@@ -1214,6 +1334,7 @@ const OP_BUTTON_IDS = [
   'btnSetup', 'btnStart', 'btnStop', 'btnRestart', 'btnRebuild', 'btnSync',
   'btnDbStart', 'btnDbStop', 'btnResetDb', 'btnStopAll',
   'btnDoctor', 'btnDoctorRefresh', 'btnDoctorFixAll', 'btnSyncSchema',
+  'btnMigrateExport', 'btnMigrateImport',
 ];
 
 /** serverRunning 由 render() 传入；本地没锁时以服务端为准（刷新页面也能锁住）。 */
@@ -1241,6 +1362,8 @@ function render(state) {
   $('appUrl').textContent = a.urlLocal;
   $('appUrl').href = a.urlLocal;
   $('appLan').textContent = a.urlLan || '未检测到局域网地址';
+  const firewallNote = state.warnings.find((w) => w.code === 'FIREWALL');
+  $('lanInfo').dataset.tip = firewallNote ? firewallNote.text : '局域网访问需要 Windows 防火墙放行 node.exe。';
   $('appPid').textContent = (a.pid ? 'PID ' + a.pid : '无进程') + ' / :' + a.port;
   $('appUptime').textContent = fmtDur(a.uptimeSec);
   $('appHttp').textContent = a.httpStatus ? ('HTTP ' + a.httpStatus + ' · ' + a.httpMs + 'ms') : '无响应';
@@ -1276,7 +1399,7 @@ function render(state) {
   // 结果后端的 fail 级告警（比如「.env 的连接串与面板配置不一致」——
   // 那正是应用连不上库的成因）被静默降级成了灰色 info，等于没报。
   const LV = { fail: 'critical', warn: 'warn', ok: 'good' };
-  setNotes($('notes'), state.warnings.map((w) => ({
+  setNotes($('notes'), state.warnings.filter((w) => w.code !== 'FIREWALL').map((w) => ({
     level: LV[w.level] || 'info',
     text: w.text,
   })));
@@ -1537,6 +1660,77 @@ function closeResetDialog() {
   resetUnlock();
 }
 
+/* ------------------------------ 迁移与备份 ------------------------------ */
+const MIGRATE_PHRASE = '导入迁移包';
+let migrateTarget = null; // { mode, archivePath }
+let migrateReady = false; // 清单读成功、且与所选导入方式匹配后，才允许确认
+
+function migrateUnlock() {
+  const v = $('migratePhrase').value.trim();
+  const typed = v === MIGRATE_PHRASE;
+  $('migratePhrase').classList.toggle('bad', v.length > 0 && !typed);
+  $('btnMigrateConfirm').disabled = !(migrateReady && typed && $('migrateAck').checked);
+}
+
+function closeMigrateDialog() {
+  $('migrateOverlay').classList.add('hidden');
+  $('migratePhrase').value = '';
+  $('migrateAck').checked = false;
+  migrateTarget = null;
+  migrateReady = false;
+  migrateUnlock();
+}
+
+async function openMigrateDialog() {
+  const archivePath = $('migrateArchivePath').value.trim();
+  if (!archivePath) {
+    report('migrateImportNotes', 'warn', '请先填写迁移包路径。', 'ops', 'job');
+    return;
+  }
+  const mode = $('migrateImportMode').value === 'db' ? 'db' : 'full';
+  migrateTarget = { mode, archivePath };
+  migrateReady = false;
+
+  $('migrateOverlay').classList.remove('hidden');
+  $('migratePhrase').value = '';
+  $('migrateAck').checked = false;
+  migrateUnlock();
+  $('migratePhrase').focus();
+  $('migrateSummary').textContent = '正在读取迁移包…';
+  setNotes($('migrateWarn'), []);
+
+  try {
+    const p = await api('/api/ops/migrate-inspect', { method: 'POST', body: { archivePath } });
+    const m = p.manifest || {};
+    const parts = [];
+    parts.push(`导出时间：${m.exportedAt ? fmtTime(new Date(m.exportedAt).getTime()) : '未知'}`);
+    parts.push(`包类型：${m.kind === 'db' ? '仅数据库' : '完整部署'}${m.appVersion ? ' · 应用 ' + m.appVersion : ''}`);
+    parts.push(`包大小：${fmtBytes(p.size)}`);
+    if (m.source) parts.push(`源码：${m.source.files || 0} 个文件（${fmtBytes(m.source.bytes)}）`);
+    if (m.uploads) parts.push(`上传附件：${m.uploads.files || 0} 个文件（${fmtBytes(m.uploads.bytes)}）`);
+    $('migrateSummary').textContent = parts.join('　·　');
+
+    const warn = [];
+    if (mode === 'full' && !p.hasSource) {
+      warn.push({ level: 'critical', text: '这是一个「仅数据库」包，但当前选择的是完整部署导入。请取消并把导入方式改成「仅数据库」。' });
+    }
+    if (mode === 'full') {
+      warn.push({ level: 'warn', text: `完整导入会替换运行目录里的源码与上传附件，并用包里的数据库覆盖本机数据库（${m.database ? m.database.name : '当前库'}）。操作前请确认本机没有需要保留的数据。` });
+      warn.push({ level: 'info', text: '本机的 .env、端口与模型 API Key 不会被覆盖；导入完成后会自动重建前端并启动。' });
+    } else {
+      warn.push({ level: 'warn', text: '仅数据库导入会用包里的数据覆盖本机数据库，源码与上传附件保持现状。' });
+    }
+    setNotes($('migrateWarn'), warn);
+    migrateReady = !(mode === 'full' && !p.hasSource);
+    migrateUnlock();
+  } catch (e) {
+    $('migrateSummary').textContent = '读取失败：' + e.message;
+    setNotes($('migrateWarn'), [{ level: 'critical', text: '这个路径读不出迁移包，请检查文件是否完整。' }]);
+    migrateReady = false;
+    migrateUnlock();
+  }
+}
+
 async function openResetDialog() {
   $('resetOverlay').classList.remove('hidden');
   $('resetInput').value = '';
@@ -1683,6 +1877,35 @@ $('btnResetConfirm').onclick = doReset;
 $('resetOverlay').onclick = (e) => { if (e.target === $('resetOverlay')) closeResetDialog(); };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('resetOverlay').classList.contains('hidden')) closeResetDialog();
+});
+
+/* ------------------------------ 迁移与备份：事件 ------------------------------ */
+$('btnMigrateExport').onclick = () => {
+  const mode = $('migrateExportMode').value === 'db' ? 'db' : 'full';
+  const outPath = $('migrateOutPath').value.trim();
+  setNotes($('migrateExportNotes'), []);
+  // 路径留空由后端按「桌面 + 时间戳」生成；已有文件会被覆盖，这里先问一句。
+  if (outPath && !confirm(`导出到：\n${outPath}\n\n若同名文件已存在会被覆盖。继续吗？`)) return;
+  runOp('migrate-export', { mode, outPath }, mode === 'full' ? '导出完整部署迁移包' : '导出数据库迁移包');
+};
+
+$('btnMigrateImport').onclick = openMigrateDialog;
+$('btnMigrateCancel').onclick = closeMigrateDialog;
+$('migratePhrase').oninput = migrateUnlock;
+$('migrateAck').onchange = migrateUnlock;
+$('btnMigrateConfirm').onclick = () => {
+  const t = migrateTarget;
+  if (!t || !migrateReady) return;
+  closeMigrateDialog();
+  runOp(
+    'migrate-import',
+    { mode: t.mode, archivePath: t.archivePath, confirmText: MIGRATE_PHRASE },
+    t.mode === 'full' ? '导入迁移包（完整部署）' : '导入迁移包（仅数据库）',
+  );
+};
+$('migrateOverlay').onclick = (e) => { if (e.target === $('migrateOverlay')) closeMigrateDialog(); };
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('migrateOverlay').classList.contains('hidden')) closeMigrateDialog();
 });
 
 /* ------------------------------ 飞书配置教程 ------------------------------ */
@@ -1988,6 +2211,7 @@ function renderJob(snap, rebuildLog) {
   });
 
   const pre = $('jobLog');
+  const wasAtBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
   if (rebuildLog) {
     pre.textContent = '';
     pre.dataset.placeholder = '0';
@@ -2002,20 +2226,25 @@ function renderJob(snap, rebuildLog) {
     pre.appendChild(tail);
     if (snap.error) { const e = document.createElement('div'); e.className = 'e'; e.textContent = snap.error; pre.appendChild(e); }
   }
-  pre.scrollTop = pre.scrollHeight;
+  // 只有「本来就在底部」或整块重建时才跟到最新。每 2 秒一次的状态刷新
+  // 也会走到这里；无条件跟底会把用户往上翻看日志的位置一次次抢回去。
+  if (rebuildLog || wasAtBottom) pre.scrollTop = pre.scrollHeight;
 
   // 操作栏的进度横幅跟任务卡片吃同一份快照，省得两处各算一套进度。
   renderOpLive(snap);
 }
 function appendJobLine(entry) {
   const pre = $('jobLog');
+  const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
   if (pre.dataset.placeholder !== '0') { pre.textContent = ''; pre.dataset.placeholder = '0'; }
   const div = document.createElement('div');
   if (entry.stream === 'err') div.className = 'e';
   div.textContent = entry.text;
   pre.appendChild(div);
   while (pre.childNodes.length > 1200) pre.removeChild(pre.firstChild);
-  if ($('logFollow') && pre.scrollHeight - pre.scrollTop < pre.clientHeight + 120) pre.scrollTop = pre.scrollHeight;
+  // 是否跟随只看用户当前是否在底部，不再依赖「跟随最新」复选框；
+  // 往上翻看时新增行不抢滚动位置，滑回底部后自动恢复跟随。
+  if (atBottom) pre.scrollTop = pre.scrollHeight;
 }
 
 let jobStream = null;

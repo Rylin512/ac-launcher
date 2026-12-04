@@ -72,6 +72,7 @@ import {
 import * as pg from './lib/pg.mjs';
 import * as dep from './lib/deploy.mjs';
 import * as doctor from './lib/dbdoctor.mjs';
+import * as migrate from './lib/migrate.mjs';
 
 const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui');
 const argv = process.argv.slice(2);
@@ -937,6 +938,49 @@ async function route(req, res, u) {
               return r;
             }
           );
+          return json(res, 200, { jobId: job.id });
+        }
+        case 'migrate-inspect': {
+          // 只读预览，不起 job：选完包马上就能看到「这是什么、多大」，不占长任务名额。
+          const archivePath = String(b.archivePath || '').trim();
+          if (!archivePath) return fail(res, 400, '请先填写迁移包路径。');
+          try {
+            const p = await migrate.inspectMigration(quietJob(), archivePath);
+            return json(res, 200, p);
+          } catch (e) {
+            return fail(res, 400, e.message);
+          }
+        }
+        case 'migrate-export': {
+          const mode = b.mode === 'db' ? 'db' : 'full';
+          const outPath = String(b.outPath || '').trim();
+          const steps = mode === 'full'
+            ? ['检查数据库', '导出数据库', '复制文件', '打包']
+            : ['检查数据库', '导出数据库', '打包'];
+          const job = startJob('migrate-export', mode === 'full' ? '导出完整部署迁移包' : '导出数据库迁移包', steps, async (j) => {
+            j.step(0);
+            const r = await migrate.exportMigration(P, cfg, j, { mode, outPath });
+            j.line('out', `完成：${r.path}`);
+            return r;
+          });
+          return json(res, 200, { jobId: job.id });
+        }
+        case 'migrate-import': {
+          if (String(b.confirmText || '').trim() !== '导入迁移包') {
+            return fail(res, 400, '确认短语不正确。需要原样输入「导入迁移包」四个字。');
+          }
+          const mode = b.mode === 'db' ? 'db' : 'full';
+          const archivePath = String(b.archivePath || '').trim();
+          if (!archivePath) return fail(res, 400, '请先填写迁移包路径。');
+          const steps = mode === 'full'
+            ? ['检查迁移包', '停止应用', '还原源码与附件', '还原数据库', '重建前端', '启动应用']
+            : ['检查迁移包', '停止应用', '还原数据库'];
+          const job = startJob('migrate-import', mode === 'full' ? '导入迁移包（完整部署）' : '导入迁移包（仅数据库）', steps, async (j) => {
+            j.step(0);
+            const r = await migrate.importMigration(P, cfg, j, { mode, archivePath }, deps);
+            j.line('out', r.mode === 'full' ? '迁移完成，应用已按迁移包重建并启动。' : '数据库还原完成。');
+            return r;
+          });
           return json(res, 200, { jobId: job.id });
         }
         case 'db-reset-preview': {

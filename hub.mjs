@@ -9,6 +9,7 @@
 // 三个项目全停着的时候，机器上只有一个中枢进程，而不是三个面板 + 一个中枢。
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,7 @@ import { appStatus, readTail, touch, startApp, stopApp, recordStarted } from './
 import { pgStatus, startPortable, stopPortable } from './lib/pg.mjs';
 import { standaloneReady } from './lib/deploy.mjs';
 import { detachedJob } from './lib/jobs.mjs';
+import { inspectMigration, unpackSource } from './lib/migrate.mjs';
 import { allocatePorts, validatePorts, offRangePorts, PORT_LABELS, PORT_KEYS } from './lib/ports.mjs';
 import {
   loadRegistry,
@@ -645,6 +647,42 @@ async function route(req, res, u) {
     subscribe(es);
     req.on('close', () => unsubscribe(es));
     return undefined;
+  }
+
+  // 从迁移包解出源码并登记为一个新项目。
+  //
+  // 只负责「把包里的 source/ 变成中枢认得的一个仓库目录」；数据库与附件留给
+  // 该项目的面板「导入迁移包」去还原——中枢启动面板本身不需要数据库，而把
+  // 恢复数据库的逻辑再写一份在这里，会和面板里那份慢慢漂移。
+  if (p === '/api/projects/import' && method === 'POST') {
+    const b = await readBody(req);
+    const archivePath = String(b.archivePath || '').trim();
+    if (!archivePath) return fail(res, 400, '请填写迁移包路径。');
+    if (!fs.existsSync(archivePath)) return fail(res, 400, `找不到迁移包：${archivePath}`);
+    const job = detachedJob('hub-import', '从迁移包登记项目', []);
+    try {
+      const info = await inspectMigration(job, archivePath);
+      if (!info.hasSource) {
+        return fail(res, 400, '这是一个「仅数据库」迁移包，里面没有源码，不能登记新项目。请把它带到已有部署，在面板里选「仅数据库」导入。');
+      }
+      const label = info.manifest.projectLabel || info.manifest.projectName || path.basename(archivePath).replace(/\.[^.]+$/, '');
+      const parent = path.resolve(String(b.parentDir || '').trim() || path.join(os.homedir(), 'Desktop'));
+      fs.mkdirSync(parent, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
+      const dest = path.join(parent, `${label}-${stamp}`);
+      await unpackSource(archivePath, dest, job, info.manifest);
+      const project = await addProject(registry, runtimeDir, dest, {
+        name: String(b.name || '').trim() || label,
+      });
+      saveRegistry(runtimeDir, registry);
+      invalidate();
+      log(`已从迁移包解出 ${dest} 并登记为 ${project.slug}`);
+      return json(res, 200, { ok: true, project, dest, manifest: info.manifest });
+    } catch (e) {
+      if (e.code === 'DUPLICATE') return fail(res, 409, e.message);
+      if (e.code === 'NOT_A_REPO') return fail(res, 400, e.message);
+      return fail(res, 400, e.message);
+    }
   }
 
   if (p === '/api/projects' && method === 'POST') {
