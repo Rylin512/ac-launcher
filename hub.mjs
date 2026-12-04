@@ -39,6 +39,7 @@ import {
   saveRegistry,
   migrateLegacy,
   dedupeProjects,
+  samePath,
   addProject,
   removeProject,
   findProject,
@@ -134,11 +135,13 @@ function readyMemo(slug, fn) {
  * 置位必须在 handler 的第一行、任何 await 之前**同步**完成，否则两个请求都能通过检查。
  */
 let reallocInFlight = null;
+let moveInFlight = null;
 
-/** 某个项目此刻是不是正在被重分配（供状态载荷与界面禁用按钮）。 */
+/** 某个项目此刻是不是正在被重分配/移动（供状态载荷与界面禁用按钮）。 */
 function pendingFor(slug) {
-  if (!reallocInFlight || reallocInFlight.slug !== slug) return null;
-  return { kind: reallocInFlight.kind, startedAt: reallocInFlight.startedAt };
+  const cur = reallocInFlight || moveInFlight;
+  if (!cur || cur.slug !== slug) return null;
+  return { kind: cur.kind || (moveInFlight === cur ? 'move' : 'realloc'), startedAt: cur.startedAt };
 }
 
 /**
@@ -624,6 +627,254 @@ async function reallocatePorts(project, want = null) {
   return { slug: project.slug, durationMs: Date.now() - t0, before, after: next, restarted, warnings, panelUrl };
 }
 
+/**
+ * 把项目的运行目录整体搬到另一个位置/硬盘。
+ *
+ * 运行目录里就是「这个部署的全部」：src（源码与构建产物）、node、pgsql、pgdata、
+ * logs、run、config。搬它不能只改注册表里的一个字符串——应用和数据库必须先从
+ * 这棵目录里退出来，否则 Windows 上重命名会撞上「文件被占用」。
+ *
+ * 同盘用 rename（原子、瞬时）；跨盘 rename 会报 EXDEV，退到异步复制 + 校验 +
+ * 删除旧目录。复制期间中枢仍能响应其他请求（用的是 fs.promises.cp，不是同步版）。
+ */
+function isUnder(child, parent) {
+  const c = path.resolve(child);
+  const p = path.resolve(parent);
+  if (process.platform === 'win32' ? c.toLowerCase() === p.toLowerCase() : c === p) return true;
+  const rel = path.relative(p, c);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+function remapUnder(value, oldRoot, newRoot) {
+  if (!value || !isUnder(value, oldRoot)) return value;
+  const rel = path.relative(path.resolve(oldRoot), path.resolve(value));
+  return rel ? path.join(newRoot, rel) : newRoot;
+}
+
+async function moveProjectRuntime(project, targetDir, { restart = true } = {}) {
+  const P = projectPaths(project);
+  const oldRuntime = path.resolve(project.runtimeDir);
+  if (project.legacy || samePath(oldRuntime, runtimeDir) || isUnder(runtimeDir, oldRuntime)) {
+    throw Object.assign(
+      new Error('这是与中枢数据根共用目录的旧式收编部署，整体移动会把中枢自己的 projects.json、密钥与 engine 一起搬走。请先迁移成普通项目，或手工搬移后重新登记。'),
+      { code: 'BAD_TARGET' },
+    );
+  }
+  const target = path.resolve(String(targetDir || '').trim());
+  if (!target) throw Object.assign(new Error('请填写新的部署目录。'), { code: 'BAD_TARGET' });
+  if (samePath(target, oldRuntime)) throw Object.assign(new Error('新位置与当前位置相同，不需要移动。'), { code: 'BAD_TARGET' });
+  if (isUnder(target, oldRuntime)) throw Object.assign(new Error('新位置不能在当前部署目录里面。'), { code: 'BAD_TARGET' });
+  if (isUnder(oldRuntime, target)) throw Object.assign(new Error('新位置不能是当前部署目录的上级目录。'), { code: 'BAD_TARGET' });
+  if (samePath(target, runtimeDir)) throw Object.assign(new Error('新位置不能是中枢自己的数据根。'), { code: 'BAD_TARGET' });
+
+  if (fs.existsSync(target)) {
+    let st;
+    try {
+      st = fs.statSync(target);
+    } catch (e) {
+      throw Object.assign(new Error(`新位置不可用：${e.message}`), { code: 'BAD_TARGET' });
+    }
+    if (!st.isDirectory()) throw Object.assign(new Error('新位置已经存在，而且不是一个目录。'), { code: 'BAD_TARGET' });
+    if (fs.readdirSync(target).length) {
+      throw Object.assign(new Error('新位置不是空目录。请换一个不存在或空的目录，避免覆盖已有文件。'), { code: 'BAD_TARGET' });
+    }
+  }
+
+  const job = detachedJob('move-runtime', '移动部署目录');
+  job.subscribe((ev) => {
+    if (ev?.type === 'log' && ev.entry?.text) log(`[移动部署 ${project.slug}] ${String(ev.entry.text).trim()}`);
+  });
+
+  const cfg = projectConfig(project);
+  const portable = cfg.dbMode !== 'external';
+  const lock = panelProcess(P);
+  const [appSt, dbSt] = await Promise.all([appStatus(P, cfg), pgStatus(P, cfg)]);
+
+  // 和端口重分配同一条护栏：面板正在跑长任务时，停它会连 npm ci / next build 的子进程
+  // 一起带走，留下半个 node_modules。问不到状态就当作「可能在忙」。
+  if (lock) {
+    const st = await request(`http://127.0.0.1:${lock.port}/api/state`, { token: SECRET, timeout: 2500 });
+    const jobs = st.data?.jobs;
+    if (!jobs) {
+      throw Object.assign(
+        new Error('控制面板正在运行，但没有应答（可能正忙）。为免打断它手上的事，部署目录没有移动。稍后重试；若它确实卡死了，先在卡片上「停止」它。'),
+        { code: 'PANEL_UNREACHABLE' },
+      );
+    }
+    if (jobs.running) {
+      throw Object.assign(new Error(`该项目正在执行「${jobs.running.title}」，等它结束再来（部署目录没有移动）。`), {
+        code: 'PANEL_BUSY',
+      });
+    }
+  }
+
+  const appWasRunning = appSt.state === 'running' || appSt.state === 'unhealthy';
+  const dbWasRunning = portable && dbSt.state === 'running';
+  const panelWasRunning = Boolean(lock);
+  const warnings = [];
+
+  // 1. 按依赖序停止：应用 → 数据库 → 面板
+  if (appWasRunning) {
+    job.line('out', `停止应用（PID ${appSt.pid || '未知'}）…`);
+    await stopApp(P, cfg, (m) => job.line('out', String(m)));
+  } else if (appSt.state === 'orphan') {
+    warnings.push(`应用端口 ${appSt.port} 上有一个不是本面板启动的进程，未去动它；它可能会占着旧目录里的文件。`);
+  }
+
+  if (dbWasRunning) {
+    job.line('out', `停止数据库（端口 ${cfg.pgPort}）…`);
+    await stopPortable(P, cfg, job);
+    if ((await tcpReachable('127.0.0.1', cfg.pgPort, 800)).ok) {
+      throw new Error(`数据库端口 ${cfg.pgPort} 上仍有 PostgreSQL 在监听，已中止（目录没有移动）。`);
+    }
+  }
+
+  const stopRes = await stopPanel(P, SECRET, log);
+  if (!stopRes.stopped && stopRes.reason === 'identity-mismatch') {
+    throw new Error(
+      `锁里的 PID ${stopRes.pid} 存在，但启动时间与记录不符（疑似 PID 被复用），已放弃终止以免误杀无关进程。目录没有移动。`,
+    );
+  }
+  if (panelProcess(P)) {
+    throw new Error('控制面板仍在运行，已中止（目录没有移动）。请先手动关掉它的窗口再试。');
+  }
+
+  // Windows 上进程退出与句柄释放之间有极短的窗口；实测 300ms 足够让日志文件松手。
+  await new Promise((r) => setTimeout(r, 300));
+
+  // 2. 提交移动
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const targetWasEmptyDir = fs.existsSync(target);
+  if (targetWasEmptyDir) fs.rmdirSync(target);
+
+  let moveMode = 'rename';
+  try {
+    await fs.promises.rename(oldRuntime, target);
+  } catch (e) {
+    if (e.code !== 'EXDEV') {
+      if (targetWasEmptyDir) fs.mkdirSync(target, { recursive: true });
+      throw new Error(`移动目录失败：${e.message}。若提示文件被占用，请关闭杀毒软件对该目录的扫描后重试。`);
+    }
+    moveMode = 'copy';
+    job.line('out', `跨硬盘移动：复制 ${oldRuntime} → ${target}（大目录可能需要几分钟）…`);
+    try {
+      await fs.promises.cp(oldRuntime, target, {
+        recursive: true,
+        preserveTimestamps: true,
+        verbatimSymlinks: true,
+        errorOnExist: true,
+        force: false,
+      });
+      // 关键文件校验：没有它，复制中途失败时旧目录已经被删就无处可退
+      for (const rel of ['config', 'src']) {
+        if (!fs.existsSync(path.join(target, rel))) {
+          throw new Error(`复制结果缺少 ${rel}/，已停止，旧目录未删除。`);
+        }
+      }
+      job.line('out', '复制完成，删除旧目录…');
+      try {
+        await fs.promises.rm(oldRuntime, { recursive: true, force: false });
+      } catch (e) {
+        warnings.push(`新目录已就绪，但旧目录没能删干净：${e.message}。确认新部署能正常启动后，可手动删除 ${oldRuntime}。`);
+      }
+    } catch (e) {
+      try {
+        await fs.promises.rm(target, { recursive: true, force: true });
+      } catch {}
+      throw e;
+    }
+  }
+
+  // 3. 注册表与配置里的路径一起改。仓库目录如果原本就在运行目录里（旧式布局），
+  //    也要跟着搬，否则下次打开面板会找不到仓库。
+  const oldRepo = project.repoDir;
+  const newRepo = remapUnder(oldRepo, oldRuntime, target);
+  project.runtimeDir = target;
+  project.repoDir = newRepo;
+  try {
+    saveRegistry(runtimeDir, registry);
+  } catch (e) {
+    warnings.push('目录已移动，但注册表刷新失败，请重启中枢后核对项目路径：' + e.message);
+  }
+
+  const NP = projectPaths(project);
+  const nextCfg = loadConfig(NP);
+  if (nextCfg.repoDir) {
+    const mapped = remapUnder(nextCfg.repoDir, oldRuntime, target);
+    if (mapped !== nextCfg.repoDir) {
+      nextCfg.repoDir = mapped;
+      saveConfig(NP, nextCfg);
+    }
+  }
+  // 面板的锁文件是易失的；搬过去后留一份带旧 PID 的锁，只会让下一次启动多一层误判。
+  try {
+    fs.rmSync(NP.lockFile, { force: true });
+  } catch {}
+
+  // 4. 按原状态恢复（可选）。数据库先起，应用后起。
+  const restarted = { pg: false, app: false, panel: false };
+  let panelUrl = null;
+  let dbOk = true;
+
+  if (restart && dbWasRunning) {
+    job.line('out', `在新位置启动数据库（端口 ${nextCfg.pgPort}）…`);
+    try {
+      const r = await startPortable(NP, nextCfg, job);
+      const ourPid = readPidNumber(NP.postmasterPid);
+      if (r.already && !(ourPid && pidAlive(ourPid))) {
+        dbOk = false;
+        warnings.push(`新位置的数据库端口 ${nextCfg.pgPort} 上另有 PostgreSQL 在运行，为避免连错库，本项目数据库保持停止。`);
+      } else {
+        restarted.pg = true;
+      }
+    } catch (e) {
+      dbOk = false;
+      warnings.push(`数据库在新位置没能起来：${e.message}`);
+    }
+  }
+
+  if (restart && appWasRunning) {
+    if (!dbOk) {
+      warnings.push('数据库没有就绪，应用未随之启动。');
+    } else {
+      job.line('out', `在新位置启动应用（端口 ${nextCfg.appPort}）…`);
+      try {
+        const child = startApp(NP, nextCfg, (m) => job.line('out', String(m)));
+        if (!(await waitForPort(nextCfg.appPort, true, { timeout: 60000, interval: 400 }))) {
+          throw new Error(`端口 ${nextCfg.appPort} 在 60 秒内没有就绪`);
+        }
+        await recordStarted(NP, nextCfg, child.pid);
+        restarted.app = true;
+      } catch (e) {
+        warnings.push(`应用没能起来：${e.message}（细节见该项目的「应用错误日志」）`);
+      }
+    }
+  }
+
+  if (restart && panelWasRunning) {
+    try {
+      const r = await openProject(project);
+      restarted.panel = true;
+      panelUrl = r.url;
+    } catch (e) {
+      warnings.push('控制面板没能重新拉起：' + e.message);
+    }
+  }
+
+  invalidate();
+  log(`部署目录已移动 ${project.slug}：${oldRuntime} → ${target}（${moveMode}）`);
+  return {
+    ok: true,
+    slug: project.slug,
+    before: oldRuntime,
+    after: target,
+    mode: moveMode,
+    restarted,
+    warnings,
+    panelUrl,
+  };
+}
+
 // ---------------------------------------------------------------- 路由
 
 const LOG_FILES = {
@@ -702,7 +953,7 @@ async function route(req, res, u) {
     }
   }
 
-  const m = /^\/api\/projects\/([^/]+)(?:\/(open|stop|logs|ports))?$/.exec(p);
+  const m = /^\/api\/projects\/([^/]+)(?:\/(open|stop|logs|ports|move))?$/.exec(p);
   if (m) {
     const project = findProject(registry, decodeURIComponent(m[1]));
     if (!project) return fail(res, 404, '列表里没有这个项目。');
@@ -761,6 +1012,9 @@ async function route(req, res, u) {
     }
 
     if (action === 'open' && method === 'POST') {
+      if (moveInFlight?.slug === project.slug) {
+        return fail(res, 409, '这个项目的部署目录正在移动，等它结束后再打开控制面板。');
+      }
       if (!looksLikeRepo(project.repoDir)) return fail(res, 400, `仓库目录不存在或不再像仓库：${project.repoDir}`);
       const r = await openProject(project);
       invalidate();
@@ -794,7 +1048,35 @@ async function route(req, res, u) {
       return json(res, 200, { ok: true, current, suggested, portable, pending: pendingFor(project.slug) });
     }
 
+    if (action === 'move' && method === 'POST') {
+      if (moveInFlight) {
+        return fail(res, 409, `正在为项目「${moveInFlight.slug}」移动部署目录，请等它结束再试（同一时刻只允许一个）。`);
+      }
+      if (reallocInFlight) {
+        return fail(res, 409, `项目「${reallocInFlight.slug}」正在重新分配端口，请等它结束再试。`);
+      }
+      moveInFlight = { slug: project.slug, kind: 'move', startedAt: Date.now() };
+      invalidate();
+      try {
+        const b = await readBody(req);
+        const r = await moveProjectRuntime(project, b.targetDir, { restart: b.restart !== false });
+        return json(res, 200, r);
+      } catch (e) {
+        if (e.code === 'BAD_TARGET') return fail(res, 400, e.message);
+        if (e.code === 'PANEL_BUSY' || e.code === 'PANEL_UNREACHABLE' || e.code === 'PANEL_RACED') {
+          return fail(res, 409, e.message);
+        }
+        throw e;
+      } finally {
+        moveInFlight = null;
+        invalidate();
+      }
+    }
+
     if (action === 'ports' && method === 'POST') {
+      if (moveInFlight) {
+        return fail(res, 409, `项目「${moveInFlight.slug}」正在移动部署目录，请等它结束再试。`);
+      }
       if (reallocInFlight) {
         return fail(res, 409, `正在为项目「${reallocInFlight.slug}」重新分配端口，请等它结束再试（同一时刻只允许一个）。`);
       }

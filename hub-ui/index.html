@@ -667,7 +667,7 @@ function projectCard(p) {
     + '<div class="head"><span class="title">' + esc(p.name) + '</span>'
     + (p.legacy ? '<span class="tag">收编的旧部署</span>' : '')
     // 重分配期间服务会依次变成「停着」，这张标签是唯一的线索：它不是坏了，是我们正在动它。
-    + (p.pending ? '<span class="tag">正在重新分配端口…</span>' : '') + '</div>'
+    + (p.pending ? '<span class="tag">' + (p.pending.kind === 'move' ? '正在移动部署目录…' : '正在重新分配端口…') + '</span>' : '') + '</div>'
     + '<div class="sub">' + esc(p.repoDir) + '</div>'
     + tagRow(p)
     + '<div style="margin-top:10px">'
@@ -682,9 +682,10 @@ function projectCard(p) {
     + '</div>'
     + problems
     + '<div class="actions">'
-    + '<button class="primary sm" data-act="open" data-slug="' + esc(p.slug) + '">打开控制面板</button>'
+    + '<button class="primary sm" data-act="open" data-slug="' + esc(p.slug) + '"' + (p.pending ? ' disabled title="正在处理这个项目，请稍候"' : '') + '>打开控制面板</button>'
     + '<button class="sm" data-act="stop" data-slug="' + esc(p.slug) + '"' + (p.panel.running ? '' : ' disabled') + '>只停面板</button>'
     + '<button class="sm" data-act="realloc" data-slug="' + esc(p.slug) + '"' + (p.pending ? ' disabled title="正在进行端口重分配"' : '') + '>重新分配端口…</button>'
+    + '<button class="sm" data-act="move" data-slug="' + esc(p.slug) + '"' + (p.pending ? ' disabled title="正在进行端口重分配"' : '') + '>移动部署位置…</button>'
     + '<button class="sm" data-act="detail" data-slug="' + esc(p.slug) + '">详情</button>'
     + '<button class="sm" data-act="logs" data-slug="' + esc(p.slug) + '">日志</button>'
     // 旧部署多一个「移出列表」：它的清盘是**按名字**做的细活（只删部署自己那些文件，
@@ -809,6 +810,10 @@ async function onAction(act, slug) {
     if (act === 'realloc') {
       // 请求由弹窗自己发（和 purge 同一套分工）：它要在等待期间禁用按钮、改文案。
       confirmRealloc(p);
+      return;
+    }
+    if (act === 'move') {
+      confirmMove(p);
       return;
     }
   } catch (e) {
@@ -1076,6 +1081,72 @@ async function confirmRealloc(p) {
       okBtn.textContent = '开始重新分配';
       cancelBtn.disabled = false;
       report('opNotes', 'critical', '重新分配失败：' + e.message, 'ops', 'fail');
+    }
+  };
+}
+
+/* ---------- 移动部署位置 ---------- */
+function confirmMove(p) {
+  if (!p) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay';
+  overlay.innerHTML = '<div class="modal"><h2>移动部署位置</h2>'
+    + '<div class="sub">把 <b>' + esc(p.name) + '</b> 的整个运行目录搬到别的位置，包括源码、依赖、'
+    + '便携 Node / PostgreSQL、<b>数据库数据目录</b>、上传附件、日志与面板配置。'
+    + '<br><br>当前：<span class="mono">' + esc(p.runtimeDir) + '</span>'
+    + '<br><br>目标目录必须<b>不存在或为空</b>。可以填另一个硬盘的路径；跨硬盘会先完整复制、校验通过后再删除旧目录。'
+    + '<br>应用、数据库和该项目的控制面板会先停下，完成后再按原来的运行状态拉回来（可在下方取消）。'
+    + '<br>大目录跨盘复制可能需要几分钟，期间请不要关闭这个页面。</div>'
+    + '<div class="field"><span class="k">新的部署目录（完整路径）</span>'
+    + '<input type="text" class="phrase" data-x="path" autocomplete="off" spellcheck="false" placeholder="例如 D:\\AgileCampus\\agilecampus-a08189ff"></div>'
+    + '<label style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:13px;color:var(--ink-2)">'
+    + '<input type="checkbox" data-x="restart" checked> 移动完成后按原状态恢复应用 / 数据库 / 面板</label>'
+    + '<div class="foot"><button class="sm" data-x="cancel">取消</button>'
+    + '<button class="sm primary" data-x="ok">开始移动</button></div></div>';
+  document.body.appendChild(overlay);
+
+  const input = overlay.querySelector('[data-x=path]');
+  const restart = overlay.querySelector('[data-x=restart]');
+  const okBtn = overlay.querySelector('[data-x=ok]');
+  const cancelBtn = overlay.querySelector('[data-x=cancel]');
+  input.focus();
+  const close = () => overlay.remove();
+  cancelBtn.onclick = close;
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+
+  okBtn.onclick = async () => {
+    const targetDir = input.value.trim();
+    input.classList.remove('bad');
+    if (!targetDir) {
+      input.classList.add('bad');
+      input.focus();
+      return;
+    }
+    okBtn.disabled = true;
+    okBtn.textContent = '正在移动…（不要关页面）';
+    cancelBtn.disabled = true;
+    try {
+      const r = await api('/api/projects/' + encodeURIComponent(p.slug) + '/move', {
+        method: 'POST',
+        body: { targetDir, restart: restart.checked },
+      });
+      close();
+      const rs = [];
+      if (r.restarted.pg) rs.push('数据库');
+      if (r.restarted.app) rs.push('应用');
+      if (r.restarted.panel) rs.push('面板');
+      const tail = r.warnings.length ? '　告警：' + r.warnings.join('；') : '';
+      report('opNotes', r.warnings.length ? 'warn' : 'good',
+        '部署已移到 ' + r.after + '（' + (r.mode === 'copy' ? '跨硬盘复制' : '同盘移动') + '）。'
+        + (rs.length ? '已恢复：' + rs.join('、') + '。' : '服务保持停止。')
+        + (r.panelUrl ? '控制面板：' + r.panelUrl : '')
+        + tail, 'projects', 'move');
+    } catch (e) {
+      okBtn.disabled = false;
+      okBtn.textContent = '开始移动';
+      cancelBtn.disabled = false;
+      input.classList.add('bad');
+      report('opNotes', 'critical', '移动失败：' + e.message, 'projects', 'move');
     }
   };
 }
