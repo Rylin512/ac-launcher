@@ -647,6 +647,7 @@ async function route(req, res, u) {
         registry: cfg.registry,
         autoOpenBrowser: cfg.autoOpenBrowser,
         mirror: cfg.mirror,
+        skipTypecheck: Boolean(cfg.skipTypecheck),
         dbMode: cfg.dbMode,
         databaseUrl: cfg.databaseUrl ? cfg.databaseUrl.replace(/:[^:@/]*@/, ':****@') : '',
         runtimeDir: P.runtime,
@@ -694,6 +695,7 @@ async function route(req, res, u) {
       if (b.registry !== undefined) cfg.registry = String(b.registry || '');
       if (b.autoOpenBrowser !== undefined) cfg.autoOpenBrowser = Boolean(b.autoOpenBrowser);
       if (b.mirror !== undefined) cfg.mirror = Boolean(b.mirror);
+      if (b.skipTypecheck !== undefined) cfg.skipTypecheck = Boolean(b.skipTypecheck);
       saveConfig(P, cfg);
       if (restartRequired.length) ensureEnvFile(false);
       return json(res, 200, { ok: true, restartRequired });

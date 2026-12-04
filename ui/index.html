@@ -912,6 +912,7 @@ summary { padding: 8px 10px; border-radius: 12px; }
         <label><span class="k">npm registry（留空用官方源）</span><input type="text" id="cfgRegistry" placeholder="https://registry.npmmirror.com"></label>
         <label class="chk" style="align-self:end"><input type="checkbox" id="cfgAutoOpen"> 启动面板时自动打开浏览器</label>
         <label class="chk" style="align-self:end"><input type="checkbox" id="cfgMirror"> 「同步源码」时精确镜像（重新部署/首次部署始终镜像）</label>
+        <label class="chk" style="align-self:end"><input type="checkbox" id="cfgSkipTypecheck"> 构建时跳过 TypeScript 检查（更快；有类型错误也会构建成功）</label>
       </div>
       <div class="actions" style="margin-top:12px">
         <button class="primary" id="btnSaveCfg" type="button">保存配置</button>
@@ -2504,6 +2505,7 @@ async function loadConfig() {
   $('cfgRegistry').value = c.registry || '';
   $('cfgAutoOpen').checked = c.autoOpenBrowser;
   $('cfgMirror').checked = c.mirror;
+  $('cfgSkipTypecheck').checked = Boolean(c.skipTypecheck);
   $('cfgRuntimeDir').textContent = c.runtimeDir;
   $('cfgRepoDir').textContent = c.repoDir;
 }
@@ -2800,6 +2802,7 @@ function bind() {
           registry: $('cfgRegistry').value.trim(),
           autoOpenBrowser: $('cfgAutoOpen').checked,
           mirror: $('cfgMirror').checked,
+          skipTypecheck: $('cfgSkipTypecheck').checked,
         },
       });
       const msg = r.restartRequired && r.restartRequired.length
