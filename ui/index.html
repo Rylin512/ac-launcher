@@ -640,13 +640,16 @@ summary { padding: 8px 10px; border-radius: 12px; }
   button:hover:not(:disabled), a.alinkbtn:hover { transform: none; }
 }
 
-/* 局域网提示：应用卡里一个 i 按钮 + hover 气泡，不再占顶部一整条提示 */
+/* 局域网提示：应用卡里的 i 按钮 + 独立浮层。
+   浮层挂在 body 上按按钮位置定位，不再用 ::after —— 伪元素撑不出可靠尺寸
+   （按钮默认 padding 会把它挤宽），也容易和下面的行叠字。 */
 .info-dot {
-  position: relative;
+  box-sizing: border-box;
   display: inline-grid;
   width: 18px;
   height: 18px;
   margin-left: 6px;
+  padding: 0;
   place-items: center;
   border: 0;
   border-radius: 999px;
@@ -658,40 +661,98 @@ summary { padding: 8px 10px; border-radius: 12px; }
   cursor: help;
   vertical-align: middle;
 }
-.info-dot::after {
-  content: attr(data-tip);
-  position: absolute;
-  right: -8px;
-  top: calc(100% + 8px);
-  z-index: 100;
-  width: 240px;
-  padding: 9px 11px;
-  border-radius: 12px;
-  background: var(--color-surface);
-  color: var(--color-ink-soft);
-  box-shadow: 0 18px 40px -20px rgba(15, 23, 42, 0.35);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.6;
-  text-align: left;
-  white-space: normal;
+.info-dot[aria-expanded="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+.info-popover {
+  position: fixed;
+  z-index: 120;
+  width: min(286px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink-2);
+  box-shadow:
+    0 24px 56px -28px rgba(15, 23, 42, 0.42),
+    0 10px 24px -18px rgba(99, 102, 241, 0.35);
   opacity: 0;
   visibility: hidden;
-  transform: translateY(-3px);
-  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
+  transform: translateY(-6px) scale(0.985);
+  transform-origin: top right;
+  transition:
+    opacity 0.2s var(--soft-ease, ease),
+    transform 0.2s var(--soft-ease, ease),
+    visibility 0.2s;
   pointer-events: none;
 }
-.info-dot:hover::after,
-.info-dot:focus-visible::after {
+.info-popover.is-open {
   opacity: 1;
   visibility: visible;
-  transform: translateY(0);
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+.info-popover.is-above {
+  transform-origin: bottom right;
+}
+.info-popover::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: var(--arrow-left, 22px);
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--surface);
+  transform: rotate(45deg);
+}
+.info-popover.is-above::before {
+  top: auto;
+  bottom: -5px;
+}
+.info-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.info-popover-badge {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.info-popover-head strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.info-popover-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-2);
 }
 </style>
 </head>
 <body>
 <!-- 顶部浮窗容器。固定定位，不占文档流，所以放在最前面也不影响布局。 -->
 <div class="toasts" id="toasts"></div>
+
+<!-- 局域网提示浮层：固定定位，按 i 按钮的实时位置摆放，避免被卡片或行高裁切。 -->
+<div class="info-popover hidden" id="lanTip" role="tooltip" aria-hidden="true">
+  <div class="info-popover-head">
+    <span class="info-popover-badge" aria-hidden>i</span>
+    <strong>局域网访问</strong>
+  </div>
+  <p class="info-popover-text" id="lanTipText">局域网访问需要 Windows 防火墙放行 node.exe；若局域网打不开，请检查系统弹窗授权。</p>
+</div>
 
 <div class="wrap">
 
@@ -711,7 +772,7 @@ summary { padding: 8px 10px; border-radius: 12px; }
     <div class="card">
       <h2>应用服务</h2>
       <div class="row"><span class="k">地址</span><span class="v"><a id="appUrl" href="#" target="_blank">—</a></span></div>
-      <div class="row"><span class="k">局域网</span><span class="v"><span id="appLan">—</span><button type="button" class="info-dot" id="lanInfo" aria-label="局域网访问提示" data-tip="局域网访问需要 Windows 防火墙放行 node.exe；若局域网打不开，请检查系统弹窗授权。">i</button></span></div>
+      <div class="row"><span class="k">局域网</span><span class="v"><span id="appLan">—</span><button type="button" class="info-dot" id="lanInfo" aria-label="局域网访问提示" aria-describedby="lanTip" aria-expanded="false" data-tip="局域网访问需要 Windows 防火墙放行 node.exe；若局域网打不开，请检查系统弹窗授权。">i</button></span></div>
       <div class="row"><span class="k">进程 / 端口</span><span class="v mono" id="appPid">—</span></div>
       <div class="row"><span class="k">已运行</span><span class="v mono" id="appUptime">—</span></div>
       <div class="row"><span class="k">HTTP 探针</span><span class="v mono" id="appHttp">—</span></div>
@@ -797,52 +858,6 @@ summary { padding: 8px 10px; border-radius: 12px; }
       <button class="danger" id="btnStopAll" type="button">全部停止并退出面板</button>
     </div>
     <div class="notes" id="opNotes"></div>
-  </div>
-
-  <!-- 迁移与备份。
-       包 = 源码（不含 .env / node_modules / .next）+ 数据库 dump + 上传附件。
-       目标设备用「导入迁移包」还原；完整包会重建前端再启动。
-       两件危险事在这里各有一道闸：导出不会覆盖已有包（除非目标不存在会直接写），
-       导入必须输入确认短语，而且明确告诉用户目标库会被删掉重建。 -->
-  <div class="card" id="migrateCard" style="margin-top:14px">
-    <h2>迁移与部署 <span class="muted" style="font-size:12px;font-weight:400">把当前部署打包带到另一台设备</span></h2>
-    <div class="grid4">
-      <label><span class="k">导出内容</span>
-        <select id="migrateExportMode">
-          <option value="full">完整部署（源码 + 数据库 + 上传附件）</option>
-          <option value="db">仅数据库</option>
-        </select>
-      </label>
-      <label><span class="k">导出到（留空 = 桌面自动命名）</span>
-        <input type="text" id="migrateOutPath" placeholder="例如 D:\\备份\\agilecampus.acmigrate" spellcheck="false">
-      </label>
-    </div>
-    <div class="actions" style="margin-top:12px">
-      <button class="primary" id="btnMigrateExport" type="button">导出迁移包</button>
-    </div>
-    <div class="notes" id="migrateExportNotes"></div>
-
-    <hr style="border:0;border-top:1px solid var(--hairline);margin:16px 0">
-
-    <div class="grid4">
-      <label><span class="k">导入方式</span>
-        <select id="migrateImportMode">
-          <option value="full">完整部署（替换源码、附件与数据库）</option>
-          <option value="db">仅数据库（保留本机源码与附件）</option>
-        </select>
-      </label>
-      <label><span class="k">迁移包路径</span>
-        <input type="text" id="migrateArchivePath" placeholder="例如 D:\\备份\\agilecampus.acmigrate" spellcheck="false">
-      </label>
-    </div>
-    <div class="actions" style="margin-top:12px">
-      <button class="danger" id="btnMigrateImport" type="button">导入迁移包…</button>
-    </div>
-    <div class="notes" id="migrateImportNotes"></div>
-    <div class="muted" style="margin-top:10px;line-height:1.7">
-      迁移包不含 <span class="mono">.env</span> 与面板配置：目标设备保留自己的端口、数据库密码和模型 API Key。
-      完整导入会先用包里的数据库覆盖目标库（<b>目标库现有数据会消失</b>），再重建前端并启动。
-    </div>
   </div>
 
   <!-- 任务面板 -->
@@ -951,6 +966,52 @@ summary { padding: 8px 10px; border-radius: 12px; }
         <button class="sm" id="btnReveal" type="button">显示密钥</button>
       </h2>
       <div id="envBody" class="muted">读取中…</div>
+    </div>
+
+    <!-- 迁移与备份。
+         包 = 源码（不含 .env / node_modules / .next）+ 数据库 dump + 上传附件。
+         目标设备用「导入迁移包」还原；完整包会重建前端再启动。
+         两件危险事在这里各有一道闸：导入必须输入确认短语，而且明确告诉用户
+         目标库会被删掉重建。 -->
+    <div class="card" id="migrateCard" style="margin-top:12px">
+      <h2>迁移与部署 <span class="muted" style="font-size:12px;font-weight:400">把当前部署打包带到另一台设备</span></h2>
+      <div class="grid4">
+        <label><span class="k">导出内容</span>
+          <select id="migrateExportMode">
+            <option value="full">完整部署（源码 + 数据库 + 上传附件）</option>
+            <option value="db">仅数据库</option>
+          </select>
+        </label>
+        <label><span class="k">导出到（留空 = 桌面自动命名）</span>
+          <input type="text" id="migrateOutPath" placeholder="例如 D:\\备份\\agilecampus.acmigrate" spellcheck="false">
+        </label>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button class="primary" id="btnMigrateExport" type="button">导出迁移包</button>
+      </div>
+      <div class="notes" id="migrateExportNotes"></div>
+
+      <hr style="border:0;border-top:1px solid var(--hairline);margin:16px 0">
+
+      <div class="grid4">
+        <label><span class="k">导入方式</span>
+          <select id="migrateImportMode">
+            <option value="full">完整部署（替换源码、附件与数据库）</option>
+            <option value="db">仅数据库（保留本机源码与附件）</option>
+          </select>
+        </label>
+        <label><span class="k">迁移包路径</span>
+          <input type="text" id="migrateArchivePath" placeholder="例如 D:\\备份\\agilecampus.acmigrate" spellcheck="false">
+        </label>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button class="danger" id="btnMigrateImport" type="button">导入迁移包…</button>
+      </div>
+      <div class="notes" id="migrateImportNotes"></div>
+      <div class="muted" style="margin-top:10px;line-height:1.7">
+        迁移包不含 <span class="mono">.env</span> 与面板配置：目标设备保留自己的端口、数据库密码和模型 API Key。
+        完整导入会先用包里的数据库覆盖目标库（<b>目标库现有数据会消失</b>），再重建前端并启动。
+      </div>
     </div>
   </details>
 
@@ -1364,7 +1425,9 @@ function render(state) {
   $('appUrl').href = a.urlLocal;
   $('appLan').textContent = a.urlLan || '未检测到局域网地址';
   const firewallNote = state.warnings.find((w) => w.code === 'FIREWALL');
-  $('lanInfo').dataset.tip = firewallNote ? firewallNote.text : '局域网访问需要 Windows 防火墙放行 node.exe。';
+  const lanTipText = firewallNote ? firewallNote.text : '局域网访问需要 Windows 防火墙放行 node.exe。';
+  $('lanInfo').dataset.tip = lanTipText;
+  $('lanTipText').textContent = lanTipText;
   $('appPid').textContent = (a.pid ? 'PID ' + a.pid : '无进程') + ' / :' + a.port;
   $('appUptime').textContent = fmtDur(a.uptimeSec);
   $('appHttp').textContent = a.httpStatus ? ('HTTP ' + a.httpStatus + ' · ' + a.httpMs + 'ms') : '无响应';
@@ -2827,7 +2890,94 @@ try {
   if (saved) document.documentElement.dataset.theme = saved;
 } catch {}
 
+/* ---------------- 局域网提示浮层 ---------------- */
+/**
+ * 浮层挂在 body 上、用 fixed 定位跟着 i 按钮走，而不是塞在按钮的 ::after 里。
+ * 这样做有两个直接原因：
+ *   · 按钮自带默认 padding，伪元素量出来的宽度并不可靠，i 图标会跟着变宽；
+ *   · 伪元素只能相对按钮偏移，窗口边缘、卡片下方都容易裁切或和下一行叠字。
+ * 居中/翻转/箭头位置都按按钮的实时矩形计算；点击可固定，Esc 或点空白关闭。
+ */
+function initInfoPopover() {
+  const dot = $('lanInfo');
+  const tip = $('lanTip');
+  if (!dot || !tip) return;
+  let pinned = false;
+  let hideTimer = 0;
+
+  function position() {
+    const d = dot.getBoundingClientRect();
+    const w = tip.offsetWidth;
+    const h = tip.offsetHeight;
+    const margin = 12;
+    let left = Math.min(Math.max(margin, d.right - w), window.innerWidth - w - margin);
+    let top = d.bottom + 10;
+    let above = false;
+    if (top + h > window.innerHeight - margin) {
+      top = d.top - h - 10;
+      above = true;
+    }
+    if (top < margin) top = margin;
+    tip.style.left = Math.round(left) + 'px';
+    tip.style.top = Math.round(top) + 'px';
+    tip.classList.toggle('is-above', above);
+    const arrowLeft = Math.min(Math.max(16, d.left + d.width / 2 - left - 5), w - 14);
+    tip.style.setProperty('--arrow-left', Math.round(arrowLeft) + 'px');
+  }
+
+  function show() {
+    window.clearTimeout(hideTimer);
+    tip.classList.remove('hidden');
+    position();
+    window.requestAnimationFrame(() => tip.classList.add('is-open'));
+    tip.setAttribute('aria-hidden', 'false');
+    dot.setAttribute('aria-expanded', 'true');
+  }
+
+  function hide(force = false) {
+    if (pinned && !force) return;
+    tip.classList.remove('is-open');
+    tip.setAttribute('aria-hidden', 'true');
+    dot.setAttribute('aria-expanded', 'false');
+    hideTimer = window.setTimeout(() => {
+      if (!tip.classList.contains('is-open')) tip.classList.add('hidden');
+    }, 200);
+  }
+
+  dot.addEventListener('mouseenter', show);
+  dot.addEventListener('mouseleave', () => hide());
+  dot.addEventListener('focus', show);
+  dot.addEventListener('blur', () => hide());
+  dot.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    pinned = !pinned;
+    if (pinned) show();
+    else hide(true);
+  });
+  document.addEventListener('click', (e) => {
+    if (pinned && e.target !== dot && !tip.contains(e.target)) {
+      pinned = false;
+      hide(true);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && pinned) {
+      pinned = false;
+      hide(true);
+      dot.blur();
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (!tip.classList.contains('hidden')) position();
+  });
+  window.addEventListener('scroll', () => {
+    if (!tip.classList.contains('hidden')) position();
+  }, true);
+}
+
 bind();
+initInfoPopover();
 poll();
 bootstrapJob();
 setInterval(poll, 2000);
