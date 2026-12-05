@@ -7,6 +7,14 @@
 <style>__PANEL_STYLE__</style>
 <style>
 /* 远程控制台专用：沿用面板样式，只补状态行与命令行终端 */
+/* 设计文档：卡片间距 24px，区块之间留出呼吸；终端单独用深色 */
+.wrap > .grid4 { margin-top: 24px; }
+.wrap > .card { margin-top: 24px; }
+.wrap > details { margin-top: 24px; }
+.wrap > .notes { margin-top: 18px; }
+.grid4 { gap: 24px; }
+details .card { margin-top: 24px; }
+footer { margin-top: 32px; }
 .remote-cmd-form { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .remote-prompt { flex: none; color: var(--accent); font: 600 14px/1 ui-monospace, Consolas, monospace; }
 .remote-term {
@@ -28,6 +36,7 @@
     <span id="statusPill" class="pill s-serious"><span class="dot"></span><span id="statusText">读取中…</span></span>
     <button class="sm" id="openSite" type="button">打开网站</button>
     <button class="sm" id="refresh" type="button">刷新</button>
+    <button class="sm" id="themeBtn" type="button">切换主题</button>
   </header>
 
   <div class="notes" id="notes"></div>
@@ -360,6 +369,13 @@ $('cmdInput').onkeydown = (e) => {
   } else if (e.key === 'ArrowDown' && history.length) {
     e.preventDefault(); historyIndex = Math.min(history.length, historyIndex + 1); $('cmdInput').value = history[historyIndex] || '';
   }
+};
+
+try { const savedTheme = localStorage.getItem('ac-theme'); if (savedTheme) document.documentElement.dataset.theme = savedTheme; } catch {}
+$('themeBtn').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('ac-theme', next); } catch {}
 };
 
 loadStatus();
