@@ -180,9 +180,10 @@ let moveInFlight = null;
 const remoteBusy = new Map();
 const remoteJobs = new JobRegistry();
 
-function startRemoteJob(kind, title, steps, fn) {
+function startRemoteJob(kind, title, steps, fn, phases = null) {
   const job = remoteJobs.create(kind, title, steps);
   job.registry = remoteJobs;
+  job.phases = phases;
   job.step(0, '开始…');
   (async () => {
     try {
@@ -1191,19 +1192,28 @@ async function route(req, res, u) {
           if (op === 'restore' && !b.backupFile && !b.localBackup) return fail(res, 400, '请选择要恢复的备份文件。');
           if (op === 'db-reset' && String(b.confirmText || '').trim() !== '重置数据库') return fail(res, 400, '确认短语不正确。需要原样输入「重置数据库」四个字。');
           if (op === 'migrate-import' && String(b.confirmText || '').trim() !== '导入迁移包') return fail(res, 400, '确认短语不正确。需要原样输入「导入迁移包」四个字。');
-          const steps = op === 'deploy' ? ['准备部署', '上传 / 构建', '切换版本', '启动应用']
-            : op === 'restore' ? ['备份当前数据库', '停止应用', '恢复数据库', '启动应用']
-            : op === 'db-reset' ? ['备份数据库', '停止应用', '重建数据库', '推送表结构', '启动应用']
+          const steps = op === 'deploy' ? ['准备部署', '上传 / 构建', '切换版本', '启动远程应用']
+            : op === 'restore' ? ['备份当前数据库', '停止远程应用', '恢复数据库', '启动远程应用']
+            : op === 'db-reset' ? ['备份数据库', '停止远程应用', '重建数据库', '推送远程表结构', '启动远程应用']
             : op === 'backup' ? ['备份数据库']
             : op === 'db-push' ? ['修复表结构']
-            : op === 'migrate-export' ? ['打包数据库', '打包应用与附件']
+            : op === 'migrate-export' ? ['打包数据库', b.mode === 'db' ? '生成迁移包' : '打包应用与附件']
             : ['上传迁移包', '备份当前数据库', '恢复数据库', '切换应用'];
           const titles = { deploy: '部署远程版本', restore: '恢复数据库', 'db-push': '修复表结构', 'db-reset': '重置数据库', backup: '备份数据库', 'migrate-export': '导出整站迁移包', 'migrate-import': '导入整站迁移包' };
+          const phases = {
+            deploy: { prepare: 0, build: 1, switch: 2, start: 3 },
+            restore: { backup: 0, stop: 1, restore: 2, start: 3 },
+            'db-reset': { backup: 0, stop: 1, rebuild: 2, push: 3, start: 4 },
+            'db-push': { push: 0 },
+            backup: { backup: 0 },
+            'migrate-export': { db: 0, app: 1 },
+            'migrate-import': { upload: 0, backup: 1, restore: 2, app: 3 },
+          }[op];
           let job;
           try {
             job = startRemoteJob(op, titles[op] || op, steps, async (j) => {
               if (op === 'deploy') {
-                if (b.backupFirst) { j.step(0, '部署前备份数据库…'); await backupDatabase(server, runtimeDir, { label: 'before-deploy', job: j }); }
+                if (b.backupFirst) { j.stepDetail(0, '部署前备份数据库…'); await backupDatabase(server, runtimeDir, { label: 'before-deploy', job: j }); }
                 j.step(1, '上传或构建新版本…');
                 const sourceType = String(b.sourceType || 'git');
                 let r;
@@ -1212,13 +1222,11 @@ async function route(req, res, u) {
                 else if (sourceType === 'git') r = await deploySource(server, runtimeDir, { repoUrl: b.repoUrl, branch: b.branch, job: j });
                 else if (sourceType === 'local-build') r = await deployLocalBuild(server, runtimeDir, { localRepo: b.localRepo, job: j });
                 else throw new Error(`未知构建来源：${sourceType}`);
-                j.step(2, '切换 release…');
-                j.step(3, '确认应用就绪…');
                 return r;
               }
               if (op === 'backup') return backupDatabase(server, runtimeDir, { label: b.label, job: j });
               if (op === 'restore') {
-                j.step(0, '恢复前备份当前数据库…');
+                j.stepDetail(0, '恢复前备份当前数据库…');
                 return restoreDatabase(server, runtimeDir, { backupFile: b.backupFile, localBackup: b.localBackup, job: j });
               }
               if (op === 'db-push') return dbPushSchema(server, runtimeDir, j);
@@ -1233,7 +1241,7 @@ async function route(req, res, u) {
               }
               if (op === 'migrate-import') return importSite(server, runtimeDir, { localPath: b.localPath, mode: b.mode, confirmText: b.confirmText, job: j });
               throw new Error('未知远程任务');
-            });
+            }, phases);
           } catch (e) {
             if (e.code === 'JOB_BUSY') return fail(res, 409, e.message);
             return fail(res, 500, e.message);

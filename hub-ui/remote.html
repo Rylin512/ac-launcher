@@ -517,7 +517,18 @@ function opNote(hostId, level, text) {
 /* —— 远程任务：实时 shell + 步骤进度 —— */
 let remoteJobES = null;
 let remoteJobPoll = 0;
+let remoteJobTick = 0;
 let remoteJobCurrent = null;
+
+function startRemoteJobTick() {
+  if (remoteJobTick) return;
+  remoteJobTick = setInterval(() => {
+    if (remoteJobCurrent && remoteJobCurrent.status === 'running') renderRemoteJobSteps(remoteJobCurrent);
+  }, 500);
+}
+function stopRemoteJobTick() {
+  if (remoteJobTick) { clearInterval(remoteJobTick); remoteJobTick = 0; }
+}
 
 function jobPercent(step) {
   if (!step) return 0;
@@ -561,6 +572,8 @@ function renderRemoteJobSnapshot(snap) {
   if (snap.lines && snap.lines.length) remoteJobAppend(snap.lines, true);
   const cancel = $('remoteJobCancel');
   cancel.disabled = snap.status !== 'running';
+  if (snap.status === 'running') startRemoteJobTick();
+  else stopRemoteJobTick();
 }
 async function fetchRemoteJob(id) {
   return await api('/api/remote/jobs/' + encodeURIComponent(id));
@@ -570,6 +583,7 @@ function watchRemoteJob(jobId) {
     const cleanup = () => {
       if (remoteJobES) { remoteJobES.close(); remoteJobES = null; }
       if (remoteJobPoll) { clearInterval(remoteJobPoll); remoteJobPoll = 0; }
+      stopRemoteJobTick();
     };
     const finish = async (ok) => {
       cleanup();
