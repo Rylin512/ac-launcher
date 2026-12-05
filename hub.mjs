@@ -64,6 +64,24 @@ import {
   execRemote,
   testConnection,
 } from './lib/remote.mjs';
+import {
+  serviceAction,
+  pgAction,
+  backupDatabase,
+  listBackups,
+  restoreDatabase,
+  downloadBackup,
+  dbCheck,
+  dbPushSchema,
+  dbReset,
+  readEnvKeys,
+  setEnv,
+  deployArtifact,
+  deploySource,
+  listReleases,
+  rollbackRelease,
+  healthCheck,
+} from './lib/remote-ops.mjs';
 
 const argv = process.argv.slice(2);
 
@@ -1038,6 +1056,97 @@ async function route(req, res, u) {
       } catch (e) {
         return fail(res, 400, e.message);
       }
+    }
+  }
+
+  // 远程运维动作与读取端点。长任务串行化到单台服务器，避免两个部署/恢复同时改同一个目录。
+  {
+    const opsMatch = /^\/api\/remote\/servers\/([^/]+)\/ops\/([A-Za-z0-9_-]+)$/.exec(p);
+    const readMatch = /^\/api\/remote\/servers\/([^/]+)\/(releases|backups|env|health)$/.exec(p);
+    const downloadMatch = /^\/api\/remote\/servers\/([^/]+)\/backups\/download$/.exec(p);
+    const id = decodeURIComponent((opsMatch || readMatch || downloadMatch)?.[1] || '');
+    if (id) {
+      const server = findRemoteServer(runtimeDir, id);
+      if (!server) return fail(res, 404, '列表里没有这台远程服务器。');
+      if (readMatch && method === 'GET') {
+        const what = readMatch[2];
+        try {
+          if (what === 'releases') return json(res, 200, await listReleases(server, runtimeDir));
+          if (what === 'backups') return json(res, 200, await listBackups(server, runtimeDir));
+          if (what === 'env') return json(res, 200, await readEnvKeys(server, runtimeDir));
+          if (what === 'health') return json(res, 200, await healthCheck(server, runtimeDir));
+        } catch (e) {
+          return fail(res, 502, e.message);
+        }
+      }
+      if (downloadMatch && method === 'GET') {
+        const file = String(u.searchParams.get('file') || '');
+        if (!/^[A-Za-z0-9._-]+\.dump$/.test(file)) return fail(res, 400, '备份文件名不合法。');
+        const remote = `${server.rootDir || '/opt/agilecampus'}/backups/${file}`;
+        const tmp = path.join(runtimeDir, 'tmp', `backup-${Date.now()}-${file}`);
+        try {
+          await downloadBackup(server, runtimeDir, remote, tmp);
+          const stat = fs.statSync(tmp);
+          res.writeHead(200, {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': stat.size,
+            'Content-Disposition': `attachment; filename="${file}"`,
+            'Cache-Control': 'no-store',
+          });
+          const stream = fs.createReadStream(tmp);
+          stream.pipe(res);
+          stream.on('close', () => fs.rmSync(tmp, { force: true }));
+          stream.on('error', () => fs.rmSync(tmp, { force: true }));
+        } catch (e) {
+          return fail(res, 502, `下载备份失败：${e.message}`);
+        }
+        return undefined;
+      }
+      if (opsMatch && method === 'POST') {
+        const op = opsMatch[2];
+        const b = await readBody(req);
+        const longOps = new Set(['deploy', 'restore', 'db-push', 'db-reset', 'backup']);
+        if (longOps.has(op) && remoteBusy.has(id)) {
+          return fail(res, 409, `这台服务器正在执行「${remoteBusy.get(id)}」，请等它结束再试。`);
+        }
+        if (longOps.has(op)) remoteBusy.set(id, op);
+        try {
+          if (op === 'app-start' || op === 'app-stop' || op === 'app-restart') {
+            return json(res, 200, await serviceAction(server, runtimeDir, op.slice(4)));
+          }
+          if (op === 'pg-start' || op === 'pg-stop' || op === 'pg-restart') {
+            return json(res, 200, await pgAction(server, runtimeDir, op.slice(3)));
+          }
+          if (op === 'backup') return json(res, 200, await backupDatabase(server, runtimeDir, { label: b.label }));
+          if (op === 'restore') {
+            if (String(b.confirmText || '').trim() !== '恢复备份') return fail(res, 400, '确认短语不正确。需要原样输入「恢复备份」四个字。');
+            if (!b.backupFile && !b.localBackup) return fail(res, 400, '请选择要恢复的备份文件。');
+            return json(res, 200, await restoreDatabase(server, runtimeDir, { backupFile: b.backupFile, localBackup: b.localBackup }));
+          }
+          if (op === 'db-check') return json(res, 200, await dbCheck(server, runtimeDir));
+          if (op === 'db-push') return json(res, 200, await dbPushSchema(server, runtimeDir));
+          if (op === 'db-reset') {
+            return json(res, 200, await dbReset(server, runtimeDir, b.confirmText));
+          }
+          if (op === 'env-set') return json(res, 200, await setEnv(server, runtimeDir, b.set || {}));
+          if (op === 'health') return json(res, 200, await healthCheck(server, runtimeDir));
+          if (op === 'rollback') return json(res, 200, await rollbackRelease(server, runtimeDir, b.release));
+          if (op === 'deploy') {
+            if (b.backupFirst) await backupDatabase(server, runtimeDir, { label: 'before-deploy' });
+            const sourceType = String(b.sourceType || 'artifact');
+            if (sourceType === 'artifact') return json(res, 200, await deployArtifact(server, runtimeDir, b.localPath));
+            if (sourceType === 'source') return json(res, 200, await deploySource(server, runtimeDir, { localSource: b.localSource }));
+            if (sourceType === 'git') return json(res, 200, await deploySource(server, runtimeDir, { repoUrl: b.repoUrl, branch: b.branch }));
+            return fail(res, 400, `未知构建来源：${sourceType}`);
+          }
+          return fail(res, 404, `未知远程操作：${op}`);
+        } catch (e) {
+          return fail(res, 500, e.message);
+        } finally {
+          if (longOps.has(op)) remoteBusy.delete(id);
+        }
+      }
+      return fail(res, 405, `远程接口不支持 ${method} ${p}`);
     }
   }
 

@@ -25,6 +25,11 @@ footer { margin-top: 32px; }
 }
 .remote-divider { height: 1px; background: var(--hairline); margin: 14px 0; }
 .remote-status-value { text-align: right; word-break: break-all; }
+.deploy-field { flex: 1 1 260px; }
+.deploy-field input { min-width: 230px; }
+.toolbar label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.toolbar label .k { color: var(--ink-2); }
+.toolbar label.chk { flex-direction: row; align-items: center; }
 </style>
 </head>
 <body>
@@ -63,22 +68,78 @@ footer { margin-top: 32px; }
   <div class="card">
     <h2>操作</h2>
     <div class="actions">
-      <button disabled title="第一阶段暂未实现">首次部署</button>
-      <button disabled title="第一阶段暂未实现">启动</button>
-      <button disabled title="第一阶段暂未实现">停止</button>
-      <button id="restart" type="button">重启</button>
-      <button disabled title="第一阶段暂未实现">重新部署</button>
-      <button disabled title="第一阶段暂未实现">仅同步源码</button>
-      <button disabled title="第一阶段暂未实现">体检一次</button>
-      <button disabled title="第一阶段暂未实现">检修数据库</button>
-      <button disabled title="第一阶段暂未实现">修复表结构</button>
+      <button id="appStart" type="button">启动应用</button>
+      <button id="appStop" type="button">停止应用</button>
+      <button id="restart" type="button">重启应用</button>
+      <button id="pgStart" type="button">启动数据库</button>
+      <button id="pgStop" type="button">停止数据库</button>
+      <button id="healthBtn" type="button">一键体检</button>
       <button class="primary" id="openSite2" type="button">打开网站</button>
-      <button disabled title="第一阶段暂未实现">启动数据库</button>
-      <button disabled title="第一阶段暂未实现">停止数据库</button>
-      <button disabled title="第一阶段暂未实现">重置数据库</button>
+      <button disabled title="请在下方「部署与版本」中操作">首次部署 / 重新部署</button>
       <button disabled title="第一阶段暂未实现">全部停止并退出</button>
     </div>
     <div class="notes" id="opNotes"></div>
+  </div>
+
+  <div class="card">
+    <h2>部署与版本</h2>
+    <div class="toolbar">
+      <label><span class="k">构建来源</span>
+        <select id="deploySourceType">
+          <option value="artifact">本机预构建 Linux 产物（tar.gz）</option>
+          <option value="source">本机源码包（在服务器构建）</option>
+          <option value="git">Git 仓库（在服务器构建）</option>
+        </select>
+      </label>
+      <label class="deploy-field" data-for="artifact"><span class="k">本机产物路径</span>
+        <input type="text" id="deployArtifactPath" placeholder="C:\builds\hw-app.tgz" spellcheck="false">
+      </label>
+      <label class="deploy-field hidden" data-for="source"><span class="k">本机源码包路径</span>
+        <input type="text" id="deploySourcePath" placeholder="C:\builds\agilecampus-hw-src.tar.gz" spellcheck="false">
+      </label>
+      <label class="deploy-field hidden" data-for="git"><span class="k">Git 仓库地址</span>
+        <input type="text" id="deployRepoUrl" placeholder="https://github.com/…/agilecampus-hw.git" spellcheck="false">
+      </label>
+      <label class="deploy-field hidden" data-for="git"><span class="k">分支</span>
+        <input type="text" id="deployBranch" value="feat/ui-redesign" spellcheck="false">
+      </label>
+      <label class="chk" style="display:flex;align-items:center;gap:6px;font-size:13px">
+        <input type="checkbox" id="deployBackupFirst" checked> 部署前备份数据库
+      </label>
+      <button class="primary" id="deployBtn" type="button">部署 / 更新</button>
+    </div>
+    <div class="muted" style="font-size:12px;line-height:1.7;margin-top:6px">
+      在服务器上构建需要 Node 与足够的 CPU/内存；1 核 2GB 服务器建议使用预构建产物。
+      部署会创建新 release，成功后切换 current；失败会尽量回滚。
+    </div>
+    <div class="toolbar" style="margin-top:12px">
+      <label><span class="k">历史版本</span><select id="releaseSelect"></select></label>
+      <button id="rollbackBtn" type="button">回滚到所选版本</button>
+    </div>
+    <div class="notes" id="deployNotes"></div>
+  </div>
+
+  <div class="card">
+    <h2>数据库备份与维护</h2>
+    <div class="toolbar">
+      <button id="backupBtn" type="button">立即备份</button>
+      <label><span class="k">服务器备份</span><select id="backupSelect"></select></label>
+      <button id="downloadBackupBtn" type="button">下载备份</button>
+      <button id="restoreBackupBtn" type="button">恢复所选备份</button>
+    </div>
+    <div class="toolbar" style="margin-top:10px">
+      <label class="wide"><span class="k">或从本机备份文件恢复（.dump）</span>
+        <input type="text" id="localBackupPath" placeholder="C:\backups\db.dump" spellcheck="false">
+      </label>
+      <button id="restoreLocalBtn" type="button">上传并恢复</button>
+    </div>
+    <div class="actions" style="margin-top:10px">
+      <button id="dbCheckBtn" type="button">检查数据库</button>
+      <button id="dbPushBtn" type="button">修复表结构</button>
+      <button class="danger" id="dbResetBtn" type="button">重置数据库</button>
+    </div>
+    <div class="notes" id="dbNotes"></div>
+    <pre class="log hidden" id="dbResult" style="margin-top:10px"></pre>
   </div>
 
   <details open>
@@ -88,19 +149,30 @@ footer { margin-top: 32px; }
       <div id="settingsRows"><div class="muted">读取中…</div></div>
       <div class="actions" style="margin-top:12px">
         <button disabled title="第一阶段暂未实现">修改连接配置</button>
-        <button disabled title="第一阶段暂未实现">编辑环境变量</button>
       </div>
+    </div>
+    <div class="card" style="margin-top:24px">
+      <h2>环境变量</h2>
+      <div class="muted" style="font-size:12px;line-height:1.7">这里只显示键名，不显示已有值。保存会先备份 app.env；修改后需重启应用。</div>
+      <div id="envKeys" class="toolbar" style="margin-top:10px"><span class="muted">读取中…</span></div>
+      <form class="toolbar" id="envForm" style="margin-top:12px">
+        <input type="text" id="envKey" placeholder="键名，例如 HUAWEI_MAAS_API_KEY" spellcheck="false" style="width:260px">
+        <input type="text" id="envValue" placeholder="新值（留空表示写入空值）" spellcheck="false" class="wide">
+        <button class="primary" id="envSaveBtn" type="submit">保存</button>
+        <button id="envRestartBtn" type="button">保存后重启</button>
+      </form>
+      <div class="notes" id="envNotes"></div>
     </div>
     <div class="card" style="margin-top:12px">
       <h2>迁移与部署</h2>
       <div class="muted" style="font-size:13px;line-height:1.8">
-        远程部署、版本回滚、数据库备份/恢复与文件管理将在第二阶段开放。
-        当前控制台只做状态、日志、重启、打开网站和命令行。
+        远程部署、版本回滚、数据库备份/恢复已在上方开放。
+        整站迁移可用「部署产物 / 源码」+「上传数据库备份并恢复」组合完成；
+        整站迁移包与文件管理将在后续版本补充。
       </div>
       <div class="actions" style="margin-top:12px">
-        <button disabled title="第一阶段暂未实现">部署 / 更新</button>
-        <button disabled title="第一阶段暂未实现">备份数据库</button>
-        <button disabled title="第一阶段暂未实现">恢复备份</button>
+        <button disabled title="后续版本开放">导出整站迁移包</button>
+        <button disabled title="后续版本开放">文件管理</button>
       </div>
     </div>
   </details>
@@ -275,6 +347,8 @@ function fillSettings() {
     row('应用端口', String(server.localPort)),
     row('应用目录', server.appDir || '—'),
     row('环境文件', server.envFile || '—'),
+    row('源码目录', server.sourceDir || '—'),
+    row('运行用户 / Node', (server.serviceUser || '—') + ' / ' + (server.nodeBin || '—')),
     row('SSH 私钥', server.keyPath),
   ].join('');
 }
@@ -384,8 +458,259 @@ $('themeBtn').onclick = () => {
   try { localStorage.setItem('ac-theme', next); } catch {}
 };
 
+/* —— 第二阶段：部署、备份、数据库、环境变量、服务生命周期 —— */
+function opNote(hostId, level, text) {
+  notes($(hostId), [{ level, text }]);
+  if (level === 'critical' || level === 'warn') toast(level, text);
+}
+async function remoteOp(name, body, { label = name, timeoutMs } = {}) {
+  const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/ops/' + encodeURIComponent(name), {
+    method: 'POST',
+    body: Object.assign({ timeoutMs }, body || {}),
+  });
+  return r;
+}
+function setButtonBusy(btn, busy, text) {
+  if (!btn) return;
+  if (busy) {
+    btn.dataset.oldText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = text || '执行中…';
+  } else {
+    btn.disabled = false;
+    if (btn.dataset.oldText) btn.textContent = btn.dataset.oldText;
+    delete btn.dataset.oldText;
+  }
+}
+async function withButton(btn, fn, busyText) {
+  setButtonBusy(btn, true, busyText);
+  try { return await fn(); }
+  finally { setButtonBusy(btn, false); }
+}
+
+async function serviceOp(kind, label, body) {
+  const btn = kind === 'app-stop' ? $('appStop') : kind === 'app-start' ? $('appStart') : kind === 'pg-start' ? $('pgStart') : kind === 'pg-stop' ? $('pgStop') : null;
+  await withButton(btn, async () => {
+    opNote('opNotes', 'info', label + '…');
+    try {
+      const r = await remoteOp(kind, body, { label });
+      opNote('opNotes', r.ok ? 'good' : 'warn', label + (r.ok ? '完成。' : '完成，但服务未就绪：' + (r.text || '')));
+      await loadStatus(true);
+    } catch (e) {
+      opNote('opNotes', 'critical', label + '失败：' + e.message);
+    }
+  }, label + '中…');
+}
+
+$('appStart').onclick = () => serviceOp('app-start', '启动应用');
+$('appStop').onclick = () => serviceOp('app-stop', '停止应用');
+$('pgStart').onclick = () => serviceOp('pg-start', '启动数据库');
+$('pgStop').onclick = () => serviceOp('pg-stop', '停止数据库');
+$('healthBtn').onclick = async () => {
+  await withButton($('healthBtn'), async () => {
+    opNote('opNotes', 'info', '正在体检…');
+    try {
+      const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/health');
+      notes($('opNotes'), (r.checks || []).map((c) => ({ level: c.level === 'ok' ? 'good' : c.level, text: c.title + '：' + c.detail })));
+      if (r.status) applyStatus(r.status);
+    } catch (e) {
+      opNote('opNotes', 'critical', '体检失败：' + e.message);
+    }
+  }, '体检中…');
+};
+
+/* ---------- 部署与版本 ---------- */
+function syncDeployFields() {
+  const type = $('deploySourceType').value;
+  document.querySelectorAll('.deploy-field').forEach((el) => {
+    el.classList.toggle('hidden', el.dataset.for !== type);
+  });
+}
+$('deploySourceType').onchange = syncDeployFields;
+syncDeployFields();
+
+async function loadReleases() {
+  try {
+    const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/releases');
+    const sel = $('releaseSelect');
+    sel.textContent = '';
+    if (!r.releases.length) {
+      sel.innerHTML = '<option value="">暂无历史版本</option>';
+    } else {
+      for (const name of r.releases) {
+        const o = document.createElement('option');
+        o.value = name;
+        o.textContent = name + (name === r.current ? '（当前）' : '');
+        sel.appendChild(o);
+      }
+    }
+    $('rollbackBtn').disabled = !r.releases.length;
+  } catch (e) {
+    $('deployNotes').textContent = '读取版本失败：' + e.message;
+  }
+}
+$('deployBtn').onclick = async () => {
+  const type = $('deploySourceType').value;
+  const body = { sourceType: type, backupFirst: $('deployBackupFirst').checked };
+  if (type === 'artifact') body.localPath = $('deployArtifactPath').value.trim();
+  if (type === 'source') body.localSource = $('deploySourcePath').value.trim();
+  if (type === 'git') { body.repoUrl = $('deployRepoUrl').value.trim(); body.branch = $('deployBranch').value.trim() || 'main'; }
+  if (type === 'artifact' && !body.localPath) return opNote('deployNotes', 'warn', '请填写本机构建产物路径。');
+  if (type === 'source' && !body.localSource) return opNote('deployNotes', 'warn', '请填写本机源码包路径。');
+  if (type === 'git' && !body.repoUrl) return opNote('deployNotes', 'warn', '请填写 Git 仓库地址。');
+  if (!confirm(type === 'git' ? '将在服务器上克隆并构建源码，耗时可能较长。继续？' : '将部署新版本并重启应用。继续？')) return;
+  await withButton($('deployBtn'), async () => {
+    opNote('deployNotes', 'info', '正在部署，请不要关闭页面…');
+    try {
+      const r = await remoteOp('deploy', body, { label: '部署' });
+      opNote('deployNotes', 'good', '部署完成：' + (r.release || '新版本已切换') + '。');
+      await loadStatus(true); await loadReleases();
+    } catch (e) {
+      opNote('deployNotes', 'critical', '部署失败：' + e.message);
+      await loadStatus(true);
+    }
+  }, '部署中…');
+};
+$('rollbackBtn').onclick = async () => {
+  const release = $('releaseSelect').value;
+  if (!release) return;
+  if (!confirm(`回滚到 ${release} 并重启应用？数据库不会随版本回滚。`)) return;
+  await withButton($('rollbackBtn'), async () => {
+    try {
+      await remoteOp('rollback', { release }, { label: '回滚' });
+      opNote('deployNotes', 'good', '已回滚到 ' + release + '。');
+      await loadStatus(true); await loadReleases();
+    } catch (e) { opNote('deployNotes', 'critical', '回滚失败：' + e.message); }
+  }, '回滚中…');
+};
+
+/* ---------- 数据库备份与维护 ---------- */
+async function loadBackups() {
+  try {
+    const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/backups');
+    const sel = $('backupSelect');
+    sel.textContent = '';
+    if (!r.backups.length) { sel.innerHTML = '<option value="">暂无备份</option>'; }
+    else for (const b of r.backups) {
+      const o = document.createElement('option');
+      o.value = b.name;
+      o.textContent = b.name + ' · ' + fmtBytes(b.size) + ' · ' + b.mtime;
+      sel.appendChild(o);
+    }
+  } catch (e) { $('dbNotes').textContent = '读取备份失败：' + e.message; }
+}
+$('backupBtn').onclick = async () => {
+  await withButton($('backupBtn'), async () => {
+    opNote('dbNotes', 'info', '正在备份数据库…');
+    try {
+      const r = await remoteOp('backup', {}, { label: '备份数据库' });
+      opNote('dbNotes', 'good', '备份完成：' + (r.file || ''));
+      await loadBackups();
+    } catch (e) { opNote('dbNotes', 'critical', '备份失败：' + e.message); }
+  }, '备份中…');
+};
+$('downloadBackupBtn').onclick = () => {
+  const file = $('backupSelect').value;
+  if (!file) return opNote('dbNotes', 'warn', '请先选择备份。');
+  window.open('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/backups/download?file=' + encodeURIComponent(file), '_blank', 'noopener');
+};
+async function restoreBackup(body, label) {
+  const phrase = prompt('恢复会覆盖当前数据库。\n请输入「恢复备份」继续：');
+  if (phrase !== '恢复备份') return;
+  await withButton($('restoreBackupBtn'), async () => {
+    opNote('dbNotes', 'info', label + '…');
+    try {
+      await remoteOp('restore', Object.assign({ confirmText: phrase }, body), { label });
+      opNote('dbNotes', 'good', '数据库已恢复。');
+      await loadStatus(true);
+    } catch (e) { opNote('dbNotes', 'critical', '恢复失败：' + e.message); }
+  }, '恢复中…');
+}
+$('restoreBackupBtn').onclick = () => {
+  const file = $('backupSelect').value;
+  if (!file) return opNote('dbNotes', 'warn', '请先选择服务器备份。');
+  restoreBackup({ backupFile: (server?.rootDir || '/opt/agilecampus') + '/backups/' + file }, '恢复服务器备份');
+};
+$('restoreLocalBtn').onclick = () => {
+  const p = $('localBackupPath').value.trim();
+  if (!p) return opNote('dbNotes', 'warn', '请填写本机备份路径。');
+  restoreBackup({ localBackup: p }, '上传并恢复本机备份');
+};
+$('dbCheckBtn').onclick = async () => {
+  await withButton($('dbCheckBtn'), async () => {
+    try {
+      const r = await remoteOp('db-check', {}, { label: '检查数据库' });
+      $('dbResult').classList.remove('hidden');
+      $('dbResult').textContent = r.text || '（无输出）';
+      opNote('dbNotes', 'good', '数据库检查完成。');
+    } catch (e) { opNote('dbNotes', 'critical', '检查失败：' + e.message); }
+  }, '检查中…');
+};
+$('dbPushBtn').onclick = async () => {
+  if (!confirm('将在服务器源码目录执行 db:push，可能修改表结构。继续？')) return;
+  await withButton($('dbPushBtn'), async () => {
+    try {
+      const r = await remoteOp('db-push', {}, { label: '修复表结构' });
+      $('dbResult').classList.remove('hidden'); $('dbResult').textContent = r.text || '';
+      opNote('dbNotes', 'good', '表结构修复完成。');
+    } catch (e) { opNote('dbNotes', 'critical', '修复失败：' + e.message); }
+  }, '修复中…');
+};
+$('dbResetBtn').onclick = async () => {
+  const phrase = prompt('这会删除并重建整个数据库，且无法撤销。\n请输入「重置数据库」继续：');
+  if (phrase !== '重置数据库') return;
+  await withButton($('dbResetBtn'), async () => {
+    try {
+      await remoteOp('db-reset', { confirmText: phrase }, { label: '重置数据库' });
+      opNote('dbNotes', 'good', '数据库已重置。');
+      await loadStatus(true);
+    } catch (e) { opNote('dbNotes', 'critical', '重置失败：' + e.message); }
+  }, '重置中…');
+};
+
+/* ---------- 环境变量 ---------- */
+async function loadEnvKeys() {
+  try {
+    const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/env');
+    const host = $('envKeys');
+    host.textContent = '';
+    if (!r.keys.length) { host.appendChild(note('warn', '还没有环境变量文件')); return; }
+    for (const key of r.keys) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'tag on'; b.textContent = key;
+      b.title = '点击填入键名';
+      b.onclick = () => { $('envKey').value = key; $('envValue').focus(); };
+      host.appendChild(b);
+    }
+  } catch (e) { $('envNotes').textContent = '读取环境变量失败：' + e.message; }
+}
+async function saveEnv(restart) {
+  const key = $('envKey').value.trim();
+  const value = $('envValue').value;
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return opNote('envNotes', 'warn', '键名不合法。');
+  await withButton(restart ? $('envRestartBtn') : $('envSaveBtn'), async () => {
+    try {
+      await remoteOp('env-set', { set: { [key]: value } }, { label: '保存环境变量' });
+      $('envValue').value = '';
+      opNote('envNotes', 'good', '已保存 ' + key + '；需重启应用后生效。');
+      await loadEnvKeys();
+      if (restart) {
+        await remoteOp('app-restart', {}, { label: '重启应用' });
+        opNote('envNotes', 'good', '已保存并重启应用。');
+        await loadStatus(true);
+      }
+    } catch (e) { opNote('envNotes', 'critical', '保存失败：' + e.message); }
+  }, '保存中…');
+}
+$('envForm').onsubmit = (e) => { e.preventDefault(); saveEnv(false); };
+$('envRestartBtn').onclick = () => saveEnv(true);
+
 loadStatus();
 loadLogs();
+loadReleases();
+loadBackups();
+loadEnvKeys();
+
 setInterval(() => loadStatus(true), 10000);
 restartLogTimer();
 </script>
