@@ -71,6 +71,7 @@ const argv = process.argv.slice(2);
 export const PURGE_PHRASE = '删除项目';
 
 const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'hub-ui');
+const PANEL_UI_FILE = path.join(path.dirname(UI_DIR), 'ui', 'index.html');
 const POLL_MS = 2000;
 
 // ------------------------------------------------------------------ 运行目录
@@ -949,6 +950,29 @@ async function route(req, res, u) {
   const method = req.method;
 
   if (p === '/' || p === '/index.html') return serveIndex(res);
+
+  // 远程服务器独立控制台。页面沿用面板的样式（从 ui/index.html 抽 <style>），
+  // 只把数据源换成远程 API；这样它看起来和标准版/华为版面板是同一套控制台。
+  const remotePage = /^\/remote\/([^/]+)\/?$/.exec(p);
+  if (remotePage && method === 'GET') {
+    const id = decodeURIComponent(remotePage[1]);
+    const target = findRemoteServer(runtimeDir, id);
+    if (!target) return fail(res, 404, '列表里没有这台远程服务器。');
+    let html, panelHtml;
+    try {
+      html = fs.readFileSync(path.join(UI_DIR, 'remote.html'), 'utf8');
+      panelHtml = fs.readFileSync(PANEL_UI_FILE, 'utf8');
+    } catch (e) {
+      return fail(res, 500, `读取远程控制台界面失败：${e.message}`);
+    }
+    const style = /<style>([\s\S]*?)<\/style>/.exec(panelHtml)?.[1] || '';
+    html = html
+      .replace('__PANEL_STYLE__', style)
+      .replace('__AC_TOKEN__', JSON.stringify(TOKEN))
+      .replace('__AC_SERVER_ID__', JSON.stringify(target.id));
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(html) });
+    return res.end(html);
+  }
   if (p === '/api/hub/state' && method === 'GET') return json(res, 200, await hubState({ maxAgeMs: 0 }));
 
   if (p === '/api/projects/stream' && method === 'GET') {

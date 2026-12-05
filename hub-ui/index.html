@@ -1338,9 +1338,8 @@ function renderRemoteServers() {
       <div class="sub">${checked}</div>
       <div class="remote-item-url"><a href="${esc(s.publicUrl)}" target="_blank" rel="noopener noreferrer">${esc(s.publicUrl)}</a></div>
       <div class="actions" style="margin-top:auto">
-        <button class="sm primary" data-r-act="manage" type="button">管理</button>
+        <button class="sm primary" data-r-act="console" type="button">打开控制台</button>
         <button class="sm" data-r-act="open" type="button">打开网站</button>
-        <button class="sm" data-r-act="restart" type="button">重启</button>
         <button class="sm" data-r-act="deploy" type="button" disabled title="第一阶段暂未实现">部署</button>
         <button class="sm" data-r-act="backup" type="button" disabled title="第一阶段暂未实现">备份</button>
       </div>
@@ -1524,7 +1523,6 @@ $('remoteForm').onsubmit = async (e) => {
     await loadRemoteServers();
     remoteStatus.delete(r.server.id);
     await probeRemote(r.server.id, true);
-    await openRemoteDetail(r.server.id);
   } catch (err) {
     report('remoteNotes', 'critical', '接入失败：' + err.message, 'ops', 'remote');
   } finally {
@@ -1541,9 +1539,8 @@ $('remoteList').onclick = (e) => {
   const s = remoteById(id);
   if (!s) return;
   const act = btn.dataset.rAct;
-  if (act === 'manage') return void openRemoteDetail(id);
+  if (act === 'console') return window.open('/remote/' + encodeURIComponent(id), '_blank', 'noopener');
   if (act === 'open') return window.open(s.publicUrl, '_blank', 'noopener');
-  if (act === 'restart') return void restartRemoteServer(id);
   if (act === 'deploy' || act === 'backup') return;
 };
 
