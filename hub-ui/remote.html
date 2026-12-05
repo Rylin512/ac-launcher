@@ -98,6 +98,7 @@ footer { margin-top: 32px; }
           <option value="git" selected>Git 仓库（在服务器构建）</option>
           <option value="artifact">本机预构建 Linux 产物（tar.gz）</option>
           <option value="source">本机源码包（在服务器构建）</option>
+          <option value="local-build">本机源码（本机构建后自动上传）</option>
         </select>
       </label>
       <label class="deploy-field hidden" data-for="artifact"><span class="k">本机产物路径</span>
@@ -105,6 +106,9 @@ footer { margin-top: 32px; }
       </label>
       <label class="deploy-field hidden" data-for="source"><span class="k">本机源码包路径</span>
         <input type="text" id="deploySourcePath" placeholder="C:\builds\agilecampus-hw-src.tar.gz" spellcheck="false">
+      </label>
+      <label class="deploy-field hidden" data-for="local-build"><span class="k">本机源码目录</span>
+        <input type="text" id="deployLocalRepo" placeholder="C:\Users\me\Desktop\Code space\agilecampus" spellcheck="false">
       </label>
       <label class="deploy-field" data-for="git"><span class="k">Git 仓库地址</span>
         <input type="text" id="deployRepoUrl" placeholder="https://github.com/…/agilecampus-hw.git" spellcheck="false">
@@ -120,6 +124,7 @@ footer { margin-top: 32px; }
     <div class="muted" style="font-size:12px;line-height:1.7;margin-top:6px">
       在服务器上构建需要 Node 与足够的 CPU/内存；1 核 2GB 服务器建议使用预构建产物。
       服务器访问 GitHub 较慢时，请改用「本机源码包」或预构建产物。
+      「本机构建」会在本机运行 npm build 并自动打包上传；Windows 构建产物含有的原生依赖在 Linux 上可能不可用，部署后会做健康检查并回滚。
       部署会创建新 release，成功后切换 current；失败会尽量回滚。
     </div>
     <div class="toolbar" style="margin-top:12px">
@@ -706,6 +711,7 @@ function saveDeployMemo() {
       sourcePath: $('deploySourcePath').value,
       repoUrl: $('deployRepoUrl').value,
       branch: $('deployBranch').value,
+      localRepo: $('deployLocalRepo').value,
       backupFirst: $('deployBackupFirst').checked,
     }));
   } catch {}
@@ -720,6 +726,7 @@ function restoreDeployMemo() {
     if (typeof m.sourcePath === 'string') $('deploySourcePath').value = m.sourcePath;
     if (typeof m.repoUrl === 'string') $('deployRepoUrl').value = m.repoUrl;
     if (typeof m.branch === 'string' && m.branch) $('deployBranch').value = m.branch;
+    if (typeof m.localRepo === 'string') $('deployLocalRepo').value = m.localRepo;
     if (typeof m.backupFirst === 'boolean') $('deployBackupFirst').checked = m.backupFirst;
   } catch {}
 }
@@ -732,7 +739,7 @@ function syncDeployFields() {
 }
 restoreDeployMemo();
 $('deploySourceType').onchange = syncDeployFields;
-for (const id of ['deployArtifactPath', 'deploySourcePath', 'deployRepoUrl', 'deployBranch']) $(id).oninput = saveDeployMemo;
+for (const id of ['deployArtifactPath', 'deploySourcePath', 'deployRepoUrl', 'deployBranch', 'deployLocalRepo']) $(id).oninput = saveDeployMemo;
 $('deployBackupFirst').onchange = saveDeployMemo;
 syncDeployFields();
 
@@ -762,9 +769,11 @@ $('deployBtn').onclick = async () => {
   if (type === 'artifact') body.localPath = $('deployArtifactPath').value.trim();
   if (type === 'source') body.localSource = $('deploySourcePath').value.trim();
   if (type === 'git') { body.repoUrl = $('deployRepoUrl').value.trim(); body.branch = $('deployBranch').value.trim() || 'main'; }
+  if (type === 'local-build') body.localRepo = $('deployLocalRepo').value.trim();
   if (type === 'artifact' && !body.localPath) return opNote('deployNotes', 'warn', '请填写本机构建产物路径。');
   if (type === 'source' && !body.localSource) return opNote('deployNotes', 'warn', '请填写本机源码包路径。');
   if (type === 'git' && !body.repoUrl) return opNote('deployNotes', 'warn', '请填写 Git 仓库地址。');
+  if (type === 'local-build' && !body.localRepo) return opNote('deployNotes', 'warn', '请填写本机源码目录。');
   if (!confirm(type === 'git' ? '将在服务器上克隆并构建源码，耗时可能较长。继续？' : '将部署新版本并重启应用。继续？')) return;
   await withButton($('deployBtn'), async () => {
     opNote('deployNotes', 'info', '正在部署，请不要关闭页面…');
