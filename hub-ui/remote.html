@@ -54,13 +54,20 @@
   <div class="card">
     <h2>操作</h2>
     <div class="actions">
+      <button disabled title="第一阶段暂未实现">首次部署</button>
+      <button disabled title="第一阶段暂未实现">启动</button>
+      <button disabled title="第一阶段暂未实现">停止</button>
+      <button id="restart" type="button">重启</button>
+      <button disabled title="第一阶段暂未实现">重新部署</button>
+      <button disabled title="第一阶段暂未实现">仅同步源码</button>
+      <button disabled title="第一阶段暂未实现">体检一次</button>
+      <button disabled title="第一阶段暂未实现">检修数据库</button>
+      <button disabled title="第一阶段暂未实现">修复表结构</button>
       <button class="primary" id="openSite2" type="button">打开网站</button>
-      <button id="restart" type="button">重启服务</button>
-      <button disabled title="第一阶段暂未实现">部署 / 更新</button>
-      <button disabled title="第一阶段暂未实现">回滚</button>
-      <button disabled title="第一阶段暂未实现">备份数据库</button>
-      <button disabled title="第一阶段暂未实现">恢复备份</button>
-      <button disabled title="第一阶段暂未实现">文件管理</button>
+      <button disabled title="第一阶段暂未实现">启动数据库</button>
+      <button disabled title="第一阶段暂未实现">停止数据库</button>
+      <button disabled title="第一阶段暂未实现">重置数据库</button>
+      <button disabled title="第一阶段暂未实现">全部停止并退出</button>
     </div>
     <div class="notes" id="opNotes"></div>
   </div>
@@ -260,7 +267,7 @@ async function loadStatus(silent = false) {
   try {
     const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/probe');
     server = r.server;
-    $('serverSub').textContent = server.user + '@' + server.host + ' · ' + server.service;
+    $('serverSub').textContent = '远程 · ' + server.user + '@' + server.host + ' · ' + server.service;
     applyStatus(r.status);
     document.title = '远程控制台 · ' + server.name;
     if (!silent) notes($('notes'), []);
