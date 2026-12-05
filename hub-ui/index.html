@@ -1455,7 +1455,7 @@ async function restartRemoteServer(id) {
     renderRemoteServers();
     renderRemoteDetail();
     $('remoteDetailNotes').textContent = '';
-    report('remoteDetailNotes', r.ok ? 'good' : 'warn', r.ok ? '重启完成，应用已恢复响应。' : '重启命令已执行，但应用未恢复：' + (r.result?.text || ''), 'ops', 'remote');
+    report(remoteSelectedId === id ? 'remoteDetailNotes' : 'remoteNotes', r.ok ? 'good' : 'warn', r.ok ? '重启完成，应用已恢复响应。' : '重启命令已执行，但应用未恢复：' + (r.result?.text || ''), 'ops', 'remote');
     await loadRemoteLogs();
   } catch (e) {
     $('remoteDetailNotes').textContent = '';
