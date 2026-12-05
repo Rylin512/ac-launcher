@@ -163,8 +163,32 @@ footer { margin-top: 32px; }
       <h2>远程连接</h2>
       <div id="settingsRows"><div class="muted">读取中…</div></div>
       <div class="actions" style="margin-top:12px">
-        <button disabled title="第一阶段暂未实现">修改连接配置</button>
+        <button class="primary" id="connectionEditBtn" type="button" disabled>修改连接配置</button>
       </div>
+      <form id="connectionForm" class="hidden" style="margin-top:18px">
+        <div class="grid4">
+          <label><span class="k">显示名称</span><input type="text" id="connName" placeholder="华为云 hw"></label>
+          <label><span class="k">地址 / IP</span><input type="text" id="connHost" placeholder="117.78.6.220"></label>
+          <label><span class="k">SSH 端口</span><input type="text" inputmode="numeric" id="connPort" placeholder="22"></label>
+          <label><span class="k">SSH 用户</span><input type="text" id="connUser" placeholder="root"></label>
+          <label><span class="k">systemd 服务名</span><input type="text" id="connService" placeholder="agilecampus"></label>
+          <label><span class="k">本机应用端口</span><input type="text" inputmode="numeric" id="connLocalPort" placeholder="3080"></label>
+          <label><span class="k">服务运行用户</span><input type="text" id="connServiceUser" placeholder="agilecampus"></label>
+          <label><span class="k">Node 目录</span><input type="text" id="connNodeBin" placeholder="/opt/node22/bin" spellcheck="false"></label>
+          <label style="grid-column:1/-1"><span class="k">SSH 私钥路径</span><input type="text" id="connKeyPath" placeholder="C:\Users\me\.ssh\ac_ecs_deploy" spellcheck="false"></label>
+          <label style="grid-column:1/-1"><span class="k">公网访问地址</span><input type="text" id="connPublicUrl" placeholder="http://117.78.6.220" spellcheck="false"></label>
+          <label><span class="k">根目录</span><input type="text" id="connRootDir" placeholder="/opt/agilecampus" spellcheck="false"></label>
+          <label><span class="k">源码目录</span><input type="text" id="connSourceDir" placeholder="留空 = 根目录/src" spellcheck="false"></label>
+          <label><span class="k">应用目录</span><input type="text" id="connAppDir" placeholder="留空 = 根目录/app" spellcheck="false"></label>
+          <label><span class="k">环境变量文件</span><input type="text" id="connEnvFile" placeholder="留空 = 根目录/app.env" spellcheck="false"></label>
+          <label class="chk" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="connSudo"> 命令需要 sudo -n</label>
+        </div>
+        <div class="actions" style="margin-top:12px">
+          <button class="primary" id="connectionSaveBtn" type="submit">保存修改</button>
+          <button id="connectionCancelBtn" type="button">取消</button>
+        </div>
+        <div class="notes" id="connectionNotes"></div>
+      </form>
     </div>
     <div class="card" style="margin-top:24px">
       <h2>环境变量（.env）
@@ -391,18 +415,115 @@ function applyStatus(st) {
   if (server) fillSettings();
 }
 function fillSettings() {
+  if (!server) return;
   $('settingsRows').innerHTML = [
     row('名称', server.name),
     row('地址', server.user + '@' + server.host + ':' + server.port),
     row('systemd 服务', server.service),
     row('应用端口', String(server.localPort)),
+    row('公网地址', server.publicUrl),
+    row('根目录', server.rootDir || '—'),
     row('应用目录', server.appDir || '—'),
     row('环境文件', server.envFile || '—'),
     row('源码目录', server.sourceDir || '—'),
     row('运行用户 / Node', (server.serviceUser || '—') + ' / ' + (server.nodeBin || '—')),
     row('SSH 私钥', server.keyPath),
+    row('sudo', server.useSudo ? '是' : '否'),
   ].join('');
+  $('connectionEditBtn').disabled = false;
 }
+
+async function loadServerConfig() {
+  try {
+    const r = await api('/api/remote/servers');
+    const found = (r.servers || []).find((s) => s.id === SERVER_ID);
+    if (!found) return;
+    server = found;
+    fillSettings();
+    $('serverSub').textContent = '远程 · ' + server.user + '@' + server.host + ' · ' + server.service;
+    document.title = '远程控制台 · ' + server.name;
+  } catch {
+    // 状态探测失败时仍允许从本地中枢读取连接配置，至少能改错地址。
+  }
+}
+
+function fillConnectionForm() {
+  if (!server) return false;
+  $('connName').value = server.name || '';
+  $('connHost').value = server.host || '';
+  $('connPort').value = server.port ?? 22;
+  $('connUser').value = server.user || 'root';
+  $('connService').value = server.service || 'agilecampus';
+  $('connLocalPort').value = server.localPort ?? 3080;
+  $('connServiceUser').value = server.serviceUser || 'agilecampus';
+  $('connNodeBin').value = server.nodeBin || '/opt/node22/bin';
+  $('connKeyPath').value = server.keyPath || '';
+  $('connPublicUrl').value = server.publicUrl || '';
+  $('connRootDir').value = server.rootDir || '/opt/agilecampus';
+  $('connSourceDir').value = server.sourceDir || '';
+  $('connAppDir').value = server.appDir || '';
+  $('connEnvFile').value = server.envFile || '';
+  $('connSudo').checked = Boolean(server.useSudo);
+  return true;
+}
+
+function showConnectionForm(show) {
+  $('connectionForm').classList.toggle('hidden', !show);
+  $('connectionEditBtn').classList.toggle('hidden', show);
+  if (show) {
+    notes($('connectionNotes'), []);
+    $('connectionForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('connName').focus();
+  }
+}
+
+$('connectionEditBtn').onclick = () => {
+  if (!server) return toast('warn', '连接配置还没读取完成，请稍后再试。');
+  if (fillConnectionForm()) showConnectionForm(true);
+};
+$('connectionCancelBtn').onclick = () => showConnectionForm(false);
+$('connectionForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!server) return;
+  const btn = $('connectionSaveBtn');
+  btn.disabled = true;
+  btn.textContent = '保存中…';
+  notes($('connectionNotes'), []);
+  try {
+    const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID), {
+      method: 'PATCH',
+      body: {
+        name: $('connName').value.trim(),
+        host: $('connHost').value.trim(),
+        port: Number($('connPort').value),
+        user: $('connUser').value.trim(),
+        service: $('connService').value.trim(),
+        localPort: Number($('connLocalPort').value),
+        serviceUser: $('connServiceUser').value.trim(),
+        nodeBin: $('connNodeBin').value.trim(),
+        keyPath: $('connKeyPath').value.trim(),
+        publicUrl: $('connPublicUrl').value.trim(),
+        rootDir: $('connRootDir').value.trim(),
+        sourceDir: $('connSourceDir').value.trim(),
+        appDir: $('connAppDir').value.trim(),
+        envFile: $('connEnvFile').value.trim(),
+        useSudo: $('connSudo').checked,
+      },
+    });
+    server = r.server;
+    fillSettings();
+    $('serverSub').textContent = '远程 · ' + server.user + '@' + server.host + ' · ' + server.service;
+    document.title = '远程控制台 · ' + server.name;
+    showConnectionForm(false);
+    toast('good', '连接配置已保存。');
+    await loadStatus(true);
+  } catch (err) {
+    notes($('connectionNotes'), [{ level: 'critical', text: '保存失败：' + err.message }]);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '保存修改';
+  }
+};
 async function loadStatus(silent = false) {
   try {
     const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/probe');
@@ -1048,6 +1169,7 @@ $('migrateImportBtn').onclick = async () => {
   }, '导入中…');
 };
 
+loadServerConfig();
 loadStatus();
 loadLogs();
 loadReleases();
