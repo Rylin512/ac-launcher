@@ -124,7 +124,7 @@ footer { margin-top: 32px; }
     <div class="muted" style="font-size:12px;line-height:1.7;margin-top:6px">
       在服务器上构建需要 Node 与足够的 CPU/内存；1 核 2GB 服务器建议使用预构建产物。
       服务器访问 GitHub 较慢时，请改用「本机源码包」或预构建产物。
-      「本机构建」会在本机运行 npm build 并自动打包上传；Windows 构建产物含有的原生依赖在 Linux 上可能不可用，部署后会做健康检查并回滚。
+      「本机构建」会自动识别目标系统：目标 Linux、本机 Windows 时，自动替换 sharp 等平台原生包；部署后做健康检查，失败自动回滚。
       部署会创建新 release，成功后切换 current；失败会尽量回滚。
     </div>
     <div class="toolbar" style="margin-top:12px">
