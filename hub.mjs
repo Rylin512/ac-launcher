@@ -31,7 +31,7 @@ import { lanIp, portFree, pickFreePort, processStartTime, pidAlive, httpProbe, t
 import { appStatus, readTail, touch, startApp, stopApp, recordStarted } from './lib/process.mjs';
 import { pgStatus, startPortable, stopPortable } from './lib/pg.mjs';
 import { standaloneReady } from './lib/deploy.mjs';
-import { detachedJob } from './lib/jobs.mjs';
+import { detachedJob, JobRegistry } from './lib/jobs.mjs';
 import { inspectMigration, unpackSource } from './lib/migrate.mjs';
 import { allocatePorts, validatePorts, offRangePorts, PORT_LABELS, PORT_KEYS } from './lib/ports.mjs';
 import {
@@ -177,6 +177,24 @@ let reallocInFlight = null;
 let moveInFlight = null;
 /** 同一台远程服务器同时只允许一个会改状态/执行命令的请求。 */
 const remoteBusy = new Map();
+const remoteJobs = new JobRegistry();
+
+function startRemoteJob(kind, title, steps, fn) {
+  const job = remoteJobs.create(kind, title, steps);
+  job.registry = remoteJobs;
+  job.step(0, '开始…');
+  (async () => {
+    try {
+      job.result = await fn(job);
+      job.finish('succeeded');
+    } catch (e) {
+      job.log('err', `
+✗ ${e.message}`);
+      job.finish('failed', e);
+    }
+  })();
+  return job;
+}
 
 /** 某个项目此刻是不是正在被重分配/移动（供状态载荷与界面禁用按钮）。 */
 function pendingFor(slug) {
@@ -1067,6 +1085,28 @@ async function route(req, res, u) {
     }
   }
 
+  if (p === '/api/remote/jobs' && method === 'GET') return json(res, 200, remoteJobs.summary());
+  {
+    const rjm = /^\/api\/remote\/jobs\/([^/]+)(\/stream|\/cancel)?$/.exec(p);
+    if (rjm) {
+      const job = remoteJobs.get(rjm[1]);
+      if (!job) return fail(res, 404, '远程任务不存在（只保留最近一个已结束任务）。');
+      if (!rjm[2] && method === 'GET') return json(res, 200, job.snapshot(0));
+      if (rjm[2] === '/stream' && method === 'GET') {
+        const es = sse(req, res);
+        es.send('snapshot', job.snapshot(Number(u.searchParams.get('since') || 0)));
+        const off = job.subscribe((ev) => es.send(ev.type, ev, ev.entry?.seq ?? ev.index ?? undefined));
+        req.on('close', off);
+        return undefined;
+      }
+      if (rjm[2] === '/cancel' && method === 'POST') {
+        await job.cancel();
+        return json(res, 200, { ok: true });
+      }
+      return fail(res, 405, '远程任务接口不支持该操作');
+    }
+  }
+
   // 远程运维动作与读取端点。长任务串行化到单台服务器，避免两个部署/恢复同时改同一个目录。
   {
     const opsMatch = /^\/api\/remote\/servers\/([^/]+)\/ops\/([A-Za-z0-9_-]+)$/.exec(p);
@@ -1141,6 +1181,64 @@ async function route(req, res, u) {
       if (opsMatch && method === 'POST') {
         const op = opsMatch[2];
         const b = await readBody(req);
+
+        // 长任务走 Job + SSE：界面实时看到 shell 输出与步骤进度。
+        const jobOps = new Set(['deploy', 'restore', 'db-push', 'db-reset', 'backup', 'migrate-export', 'migrate-import']);
+        if (jobOps.has(op)) {
+          if (remoteJobs.current) return fail(res, 409, `远程任务「${remoteJobs.current.title}」正在进行，请等它结束再试。`);
+          if (op === 'restore' && String(b.confirmText || '').trim() !== '恢复备份') return fail(res, 400, '确认短语不正确。需要原样输入「恢复备份」四个字。');
+          if (op === 'restore' && !b.backupFile && !b.localBackup) return fail(res, 400, '请选择要恢复的备份文件。');
+          if (op === 'db-reset' && String(b.confirmText || '').trim() !== '重置数据库') return fail(res, 400, '确认短语不正确。需要原样输入「重置数据库」四个字。');
+          if (op === 'migrate-import' && String(b.confirmText || '').trim() !== '导入迁移包') return fail(res, 400, '确认短语不正确。需要原样输入「导入迁移包」四个字。');
+          const steps = op === 'deploy' ? ['准备部署', '上传 / 构建', '切换版本', '启动应用']
+            : op === 'restore' ? ['备份当前数据库', '停止应用', '恢复数据库', '启动应用']
+            : op === 'db-reset' ? ['备份数据库', '停止应用', '重建数据库', '推送表结构', '启动应用']
+            : op === 'backup' ? ['备份数据库']
+            : op === 'db-push' ? ['修复表结构']
+            : op === 'migrate-export' ? ['打包数据库', '打包应用与附件']
+            : ['上传迁移包', '备份当前数据库', '恢复数据库', '切换应用'];
+          const titles = { deploy: '部署远程版本', restore: '恢复数据库', 'db-push': '修复表结构', 'db-reset': '重置数据库', backup: '备份数据库', 'migrate-export': '导出整站迁移包', 'migrate-import': '导入整站迁移包' };
+          let job;
+          try {
+            job = startRemoteJob(op, titles[op] || op, steps, async (j) => {
+              if (op === 'deploy') {
+                if (b.backupFirst) { j.step(0, '部署前备份数据库…'); await backupDatabase(server, runtimeDir, { label: 'before-deploy', job: j }); }
+                j.step(1, '上传或构建新版本…');
+                const sourceType = String(b.sourceType || 'git');
+                let r;
+                if (sourceType === 'artifact') r = await deployArtifact(server, runtimeDir, b.localPath, j);
+                else if (sourceType === 'source') r = await deploySource(server, runtimeDir, { localSource: b.localSource, job: j });
+                else if (sourceType === 'git') r = await deploySource(server, runtimeDir, { repoUrl: b.repoUrl, branch: b.branch, job: j });
+                else throw new Error(`未知构建来源：${sourceType}`);
+                j.step(2, '切换 release…');
+                j.step(3, '确认应用就绪…');
+                return r;
+              }
+              if (op === 'backup') return backupDatabase(server, runtimeDir, { label: b.label, job: j });
+              if (op === 'restore') {
+                j.step(0, '恢复前备份当前数据库…');
+                return restoreDatabase(server, runtimeDir, { backupFile: b.backupFile, localBackup: b.localBackup, job: j });
+              }
+              if (op === 'db-push') return dbPushSchema(server, runtimeDir, j);
+              if (op === 'db-reset') return dbReset(server, runtimeDir, b.confirmText, j);
+              if (op === 'migrate-export') {
+                const r = await exportSite(server, runtimeDir, { mode: b.mode, label: b.label, job: j });
+                if (b.localPath) {
+                  const dl = await downloadBackup(server, runtimeDir, r.file, b.localPath);
+                  return { ...r, localPath: dl.path, localBytes: dl.bytes };
+                }
+                return r;
+              }
+              if (op === 'migrate-import') return importSite(server, runtimeDir, { localPath: b.localPath, mode: b.mode, confirmText: b.confirmText, job: j });
+              throw new Error('未知远程任务');
+            });
+          } catch (e) {
+            if (e.code === 'JOB_BUSY') return fail(res, 409, e.message);
+            return fail(res, 500, e.message);
+          }
+          return json(res, 200, { jobId: job.id });
+        }
+
         const longOps = new Set(['deploy', 'restore', 'db-push', 'db-reset', 'backup']);
         if (longOps.has(op) && remoteBusy.has(id)) {
           return fail(res, 409, `这台服务器正在执行「${remoteBusy.get(id)}」，请等它结束再试。`);

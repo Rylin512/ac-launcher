@@ -81,6 +81,15 @@ footer { margin-top: 32px; }
     <div class="notes" id="opNotes"></div>
   </div>
 
+  <div class="card hidden" id="remoteJobCard">
+    <h2><span id="remoteJobTitle">任务</span>
+      <span class="spacer"></span>
+      <button class="sm danger" id="remoteJobCancel" type="button">取消任务</button>
+    </h2>
+    <div class="steps" id="remoteJobSteps"></div>
+    <pre class="log" id="remoteJobLog">点击部署、备份、恢复等操作后，这里会实时显示 shell 输出与进度。</pre>
+  </div>
+
   <div class="card">
     <h2>部署与版本</h2>
     <div class="toolbar">
@@ -499,11 +508,127 @@ function opNote(hostId, level, text) {
   notes($(hostId), [{ level, text }]);
   if (level === 'critical' || level === 'warn') toast(level, text);
 }
+/* —— 远程任务：实时 shell + 步骤进度 —— */
+let remoteJobES = null;
+let remoteJobPoll = 0;
+let remoteJobCurrent = null;
+
+function jobPercent(step) {
+  if (!step) return 0;
+  if (step.status === 'done') return 100;
+  if (step.status === 'failed' || step.status === 'cancelled') return 100;
+  if (step.status !== 'running' || !step.startedAt) return 0;
+  const expect = Number(step.expectMs) || 10000;
+  return Math.max(2, Math.min(96, Math.round(((Date.now() - step.startedAt) / expect) * 100)));
+}
+function renderRemoteJobSteps(snap) {
+  const host = $('remoteJobSteps');
+  host.textContent = '';
+  for (const [i, s] of (snap.steps || []).entries()) {
+    const el = document.createElement('div');
+    el.className = 'step ' + (s.status === 'pending' ? 'pending' : s.status);
+    el.innerHTML = '<span class="step-label"></span><span class="step-pct"></span>';
+    el.querySelector('.step-label').textContent = (i + 1) + '. ' + s.title + (s.detail ? ' · ' + s.detail : '');
+    el.querySelector('.step-pct').textContent = (s.status === 'done' ? 100 : jobPercent(s)) + '%';
+    host.appendChild(el);
+  }
+}
+function remoteJobAppend(lines, reset = false) {
+  const pre = $('remoteJobLog');
+  if (reset) { pre.textContent = ''; pre.dataset.placeholder = '0'; }
+  if (pre.dataset.placeholder !== '0') { pre.textContent = ''; pre.dataset.placeholder = '0'; }
+  const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
+  for (const line of lines || []) {
+    const div = document.createElement('div');
+    if (line.stream === 'err') div.className = 'e';
+    div.textContent = line.text;
+    pre.appendChild(div);
+  }
+  while (pre.childNodes.length > 1500) pre.removeChild(pre.firstChild);
+  if (atBottom) pre.scrollTop = pre.scrollHeight;
+}
+function renderRemoteJobSnapshot(snap) {
+  remoteJobCurrent = snap;
+  $('remoteJobCard').classList.remove('hidden');
+  $('remoteJobTitle').textContent = snap.title || '远程任务';
+  renderRemoteJobSteps(snap);
+  if (snap.lines && snap.lines.length) remoteJobAppend(snap.lines, true);
+  const cancel = $('remoteJobCancel');
+  cancel.disabled = snap.status !== 'running';
+}
+async function fetchRemoteJob(id) {
+  return await api('/api/remote/jobs/' + encodeURIComponent(id));
+}
+function watchRemoteJob(jobId) {
+  return new Promise(async (resolve, reject) => {
+    const cleanup = () => {
+      if (remoteJobES) { remoteJobES.close(); remoteJobES = null; }
+      if (remoteJobPoll) { clearInterval(remoteJobPoll); remoteJobPoll = 0; }
+    };
+    const finish = async (ok) => {
+      cleanup();
+      try {
+        const snap = await fetchRemoteJob(jobId);
+        renderRemoteJobSnapshot(snap);
+        $('remoteJobCancel').disabled = true;
+        if (snap.status === 'succeeded') resolve(Object.assign({ ok: true, job: snap }, snap.result || {}));
+        else reject(new Error(snap.error || (snap.status === 'cancelled' ? '任务已取消' : '远程任务失败')));
+      } catch (e) { reject(e); }
+    };
+    // 先用一次快照把步骤和已有日志画出来，再接 SSE
+    let init;
+    try { init = await fetchRemoteJob(jobId); } catch (e) { return reject(e); }
+    renderRemoteJobSnapshot(init);
+    if (init.status !== 'running') return finish(init.status === 'succeeded');
+    try {
+      remoteJobES = new EventSource('/api/remote/jobs/' + encodeURIComponent(jobId) + '/stream');
+      remoteJobES.addEventListener('snapshot', (ev) => {
+        try { renderRemoteJobSnapshot(JSON.parse(ev.data)); } catch {}
+      });
+      remoteJobES.addEventListener('log', (ev) => {
+        try { const j = JSON.parse(ev.data); remoteJobAppend([j.entry]); } catch {}
+      });
+      remoteJobES.addEventListener('step', (ev) => {
+        try {
+          const j = JSON.parse(ev.data);
+          if (remoteJobCurrent && remoteJobCurrent.steps && remoteJobCurrent.steps[j.index]) {
+            remoteJobCurrent.steps[j.index] = { ...remoteJobCurrent.steps[j.index], ...j.step };
+            renderRemoteJobSteps(remoteJobCurrent);
+          }
+        } catch {}
+      });
+      remoteJobES.addEventListener('status', () => finish());
+      remoteJobES.onerror = () => {
+        // SSE 断了就用轮询兜底，别让界面永远停在 90%
+        remoteJobES?.close(); remoteJobES = null;
+        if (!remoteJobPoll) {
+          remoteJobPoll = setInterval(async () => {
+            try {
+              const snap = await fetchRemoteJob(jobId);
+              renderRemoteJobSnapshot(snap);
+              if (snap.status !== 'running') finish(snap.status === 'succeeded');
+            } catch {}
+          }, 1200);
+        }
+      };
+    } catch {
+      finish();
+    }
+  });
+}
+$('remoteJobCancel').onclick = async () => {
+  if (!remoteJobCurrent) return;
+  try {
+    await api('/api/remote/jobs/' + encodeURIComponent(remoteJobCurrent.id) + '/cancel', { method: 'POST', body: {} });
+  } catch (e) { toast('critical', '取消失败：' + e.message); }
+};
+
 async function remoteOp(name, body, { label = name, timeoutMs } = {}) {
   const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/ops/' + encodeURIComponent(name), {
     method: 'POST',
     body: Object.assign({ timeoutMs }, body || {}),
   });
+  if (r && r.jobId) return await watchRemoteJob(r.jobId);
   return r;
 }
 function setButtonBusy(btn, busy, text) {
