@@ -215,6 +215,11 @@ function statePill(st) {
   if (st.service && st.service.active === 'active') return ['s-warning', 'HTTP 异常'];
   return ['s-critical', '未运行'];
 }
+function meter(label, value, pct) {
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  return '<div class="meter"><div class="lbl"><span>' + escapeHtml(label) + '</span><span>' + escapeHtml(value) + '</span></div>' +
+    '<div class="track"><div class="fill" style="width:' + p.toFixed(1) + '%"></div></div></div>';
+}
 function applyStatus(st) {
   lastStatus = st;
   const [cls, label] = statePill(st);
@@ -244,11 +249,12 @@ function applyStatus(st) {
     row('SSH', 'connected'),
     row('服务名', server ? server.service : '—'),
   ].join('');
+  const memPct = st.mem.total ? (st.mem.used / st.mem.total) * 100 : 0;
   $('hostRows').innerHTML = [
-    row('CPU 负载 / 核心', st.load + ' · ' + (st.cores || '—') + ' 核'),
-    row('内存', fmtBytes(st.mem.used) + ' / ' + fmtBytes(st.mem.total)),
-    row('可用内存', fmtBytes(st.mem.available)),
-    row('磁盘', fmtBytes(st.disk.used) + ' / ' + fmtBytes(st.disk.total) + '（' + st.disk.usePct + '%）'),
+    meter('CPU', (st.cpuPct ?? 0).toFixed(0) + '% · 负载 ' + st.load, st.cpuPct),
+    meter('内存', fmtBytes(st.mem.used) + ' / ' + fmtBytes(st.mem.total), memPct),
+    meter('磁盘', fmtBytes(st.disk.used) + ' / ' + fmtBytes(st.disk.total), st.disk.usePct),
+    row('核心数', (st.cores || '—') + ' 核'),
     row('Swap', fmtBytes(st.mem.swapUsed) + ' / ' + fmtBytes(st.mem.swapTotal)),
     row('系统', st.os + ' · ' + st.arch),
   ].join('');
