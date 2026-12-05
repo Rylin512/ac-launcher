@@ -52,6 +52,18 @@ import {
   loadHubSecret,
 } from './lib/registry.mjs';
 import { isSea, nodeExe, selfSpawn, ENGINE_DIR, MAIN_JS } from './lib/nodebin.mjs';
+import {
+  loadRemoteServers,
+  saveRemoteServers,
+  findRemoteServer,
+  normalizeServer,
+  publicServer,
+  probeServer,
+  remoteLogs,
+  restartRemote,
+  execRemote,
+  testConnection,
+} from './lib/remote.mjs';
 
 const argv = process.argv.slice(2);
 
@@ -136,6 +148,8 @@ function readyMemo(slug, fn) {
  */
 let reallocInFlight = null;
 let moveInFlight = null;
+/** 同一台远程服务器同时只允许一个会改状态/执行命令的请求。 */
+const remoteBusy = new Map();
 
 /** 某个项目此刻是不是正在被重分配/移动（供状态载荷与界面禁用按钮）。 */
 function pendingFor(slug) {
@@ -977,6 +991,82 @@ async function route(req, res, u) {
       if (e.code === 'DUPLICATE') return fail(res, 409, e.message);
       if (e.code === 'NOT_A_REPO') return fail(res, 400, e.message);
       return fail(res, 400, e.message);
+    }
+  }
+
+  // ------------------------------------------------------------ 远程服务器（第一阶段）
+  // 只做「看状态 / 看日志 / 重启 / 打开网站 / 命令行」；部署、备份等按钮在界面里置灰。
+  if (p === '/api/remote/servers') {
+    if (method === 'GET') {
+      return json(res, 200, { servers: loadRemoteServers(runtimeDir).servers.map(publicServer) });
+    }
+    if (method === 'POST') {
+      try {
+        const b = await readBody(req);
+        const server = normalizeServer(b);
+        const test = await testConnection(server, runtimeDir);
+        if (!test.ok) return fail(res, 400, `SSH 连接失败：${test.text || '请检查地址、用户名和私钥'}`);
+        const db = loadRemoteServers(runtimeDir);
+        db.servers.push(server);
+        saveRemoteServers(runtimeDir, db);
+        log(`已添加远程服务器 ${server.name}（${server.user}@${server.host}）`);
+        return json(res, 200, { ok: true, server: publicServer(server), test: test.text });
+      } catch (e) {
+        return fail(res, 400, e.message);
+      }
+    }
+  }
+
+  {
+    const rm = /^\/api\/remote\/servers\/([^/]+)(?:\/(probe|logs|restart|exec))?$/.exec(p);
+    if (rm) {
+      const id = decodeURIComponent(rm[1]);
+      const server = findRemoteServer(runtimeDir, id);
+      if (!server) return fail(res, 404, '列表里没有这台远程服务器。');
+      const action = rm[2] || '';
+
+      if (!action && method === 'DELETE') {
+        const db = loadRemoteServers(runtimeDir);
+        db.servers = db.servers.filter((s) => s.id !== id);
+        saveRemoteServers(runtimeDir, db);
+        log(`已移除远程服务器 ${server.name}（${server.user}@${server.host}），服务器本身未做任何改动`);
+        return json(res, 200, { ok: true });
+      }
+
+      if (action === 'probe' && method === 'GET') {
+        const status = await probeServer(server, runtimeDir);
+        return json(res, 200, { server: publicServer(server), status });
+      }
+
+      if (action === 'logs' && method === 'GET') {
+        const source = String(u.searchParams.get('source') || 'app');
+        const lines = Number(u.searchParams.get('lines') || 200);
+        const r = await remoteLogs(server, runtimeDir, { source, lines });
+        return json(res, 200, r);
+      }
+
+      if ((action === 'restart' || action === 'exec') && method === 'POST') {
+        if (remoteBusy.has(id)) {
+          return fail(res, 409, `这台服务器正在执行「${remoteBusy.get(id)}」，请等它结束再试。`);
+        }
+        remoteBusy.set(id, action === 'restart' ? '重启服务' : '命令');
+        try {
+          if (action === 'restart') {
+            const r = await restartRemote(server, runtimeDir);
+            const status = await probeServer(server, runtimeDir);
+            return json(res, 200, { ok: r.ok, result: r, status });
+          }
+          const b = await readBody(req);
+          const r = await execRemote(server, runtimeDir, b.command, { timeoutMs: b.timeoutMs });
+          return json(res, 200, r);
+        } catch (e) {
+          return fail(res, 400, e.message);
+        } finally {
+          remoteBusy.delete(id);
+        }
+      }
+
+      return fail(res, 405, `远程服务器不支持 ${method} ${p}`);
     }
   }
 
