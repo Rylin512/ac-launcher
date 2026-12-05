@@ -249,6 +249,12 @@ pre.log .e { color: var(--critical); }
 .remote-form label.wide, .remote-form .wide { grid-column: 1 / -1; }
 .remote-form label.chk { flex-direction: row; align-items: center; gap: 8px; align-self: end; font-size: 13px; color: var(--ink-2); }
 .remote-form input[type=text] { width: 100%; }
+.remote-form .remote-form-title { font-size: 14px; font-weight: 650; }
+.remote-form .remote-form-sep {
+  display: flex; align-items: baseline; gap: 10px;
+  padding-top: 10px; border-top: 1px solid var(--hairline);
+  font-size: 12px; font-weight: 650; color: var(--ink-2);
+}
 .remote-item {
   display: flex; flex-direction: column; gap: 10px;
   padding: 14px; border-radius: 16px;
@@ -495,6 +501,7 @@ pre.log {
       <button class="sm" id="remoteAddToggle" type="button">添加服务器</button>
     </h2>
     <form id="remoteForm" class="remote-form hidden">
+      <div class="wide remote-form-title" id="remoteFormTitle">添加服务器</div>
       <label><span class="k">显示名</span><input type="text" id="remoteName" placeholder="华为云 hw"></label>
       <label><span class="k">地址 / IP</span><input type="text" id="remoteHost" placeholder="117.78.6.220"></label>
       <label><span class="k">SSH 端口</span><input type="text" inputmode="numeric" id="remotePort" value="22"></label>
@@ -504,6 +511,13 @@ pre.log {
       <label class="wide"><span class="k">SSH 私钥路径</span><input type="text" id="remoteKeyPath" placeholder="C:\Users\me\.ssh\ac_ecs_deploy" spellcheck="false"></label>
       <label class="wide"><span class="k">公网访问地址</span><input type="text" id="remotePublicUrl" placeholder="http://117.78.6.220" spellcheck="false"></label>
       <label class="chk"><input type="checkbox" id="remoteSudo"> 命令需要 sudo -n</label>
+      <div class="wide remote-form-sep"><span>高级路径</span><span class="muted">留空则使用默认值</span></div>
+      <label><span class="k">根目录</span><input type="text" id="remoteRootDir" placeholder="/opt/agilecampus" spellcheck="false"></label>
+      <label><span class="k">源码目录</span><input type="text" id="remoteSourceDir" placeholder="留空 = 根目录/src" spellcheck="false"></label>
+      <label><span class="k">应用目录</span><input type="text" id="remoteAppDir" placeholder="留空 = 根目录/app" spellcheck="false"></label>
+      <label><span class="k">环境变量文件</span><input type="text" id="remoteEnvFile" placeholder="留空 = 根目录/app.env" spellcheck="false"></label>
+      <label><span class="k">服务运行用户</span><input type="text" id="remoteServiceUser" placeholder="agilecampus"></label>
+      <label><span class="k">Node 目录</span><input type="text" id="remoteNodeBin" placeholder="/opt/node22/bin" spellcheck="false"></label>
       <div class="actions wide" style="margin:0;align-self:end">
         <button class="primary" id="remoteSaveBtn" type="submit">连接并保存</button>
         <button id="remoteCancelBtn" type="button">取消</button>
@@ -530,6 +544,7 @@ pre.log {
       <button disabled title="第一阶段暂未实现">备份数据库</button>
       <button disabled title="第一阶段暂未实现">恢复备份</button>
       <button disabled title="第一阶段暂未实现">文件管理</button>
+      <button id="remoteEdit" type="button">编辑配置</button>
       <button class="danger" id="remoteDelete" type="button">移除服务器</button>
     </div>
 
@@ -1284,6 +1299,7 @@ let remoteServers = [];
 let remoteStatus = new Map();
 let remoteProbing = new Set();
 let remoteSelectedId = null;
+let remoteEditingId = null;
 let remoteLogSource = 'app';
 let remoteCmdHistory = [];
 let remoteCmdHistoryIndex = -1;
@@ -1339,6 +1355,7 @@ function renderRemoteServers() {
       <div class="remote-item-url"><a href="${esc(s.publicUrl)}" target="_blank" rel="noopener noreferrer">${esc(s.publicUrl)}</a></div>
       <div class="actions" style="margin-top:auto">
         <button class="sm primary" data-r-act="console" type="button">打开控制台</button>
+        <button class="sm" data-r-act="edit" type="button">编辑</button>
         <button class="sm" data-r-act="open" type="button">打开网站</button>
         <button class="sm" data-r-act="deploy" type="button" disabled title="第一阶段暂未实现">部署</button>
         <button class="sm" data-r-act="backup" type="button" disabled title="第一阶段暂未实现">备份</button>
@@ -1497,37 +1514,113 @@ async function runRemoteCommand(cmd) {
   }
 }
 
-$('remoteAddToggle').onclick = () => $('remoteForm').classList.toggle('hidden');
-$('remoteCancelBtn').onclick = () => $('remoteForm').classList.add('hidden');
+function fillRemoteForm(s = null) {
+  const v = s || {};
+  $('remoteName').value = v.name || '';
+  $('remoteHost').value = v.host || '';
+  $('remotePort').value = v.port ?? 22;
+  $('remoteUser').value = v.user || 'root';
+  $('remoteService').value = v.service || 'agilecampus';
+  $('remoteLocalPort').value = v.localPort ?? 3080;
+  $('remoteKeyPath').value = v.keyPath || '';
+  $('remotePublicUrl').value = v.publicUrl || '';
+  $('remoteSudo').checked = Boolean(v.useSudo);
+  $('remoteRootDir').value = v.rootDir || '/opt/agilecampus';
+  $('remoteSourceDir').value = v.sourceDir || '';
+  $('remoteAppDir').value = v.appDir || '';
+  $('remoteEnvFile').value = v.envFile || '';
+  $('remoteServiceUser').value = v.serviceUser || 'agilecampus';
+  $('remoteNodeBin').value = v.nodeBin || '/opt/node22/bin';
+}
+
+function closeRemoteForm() {
+  remoteEditingId = null;
+  $('remoteForm').classList.add('hidden');
+}
+
+function beginRemoteAdd() {
+  remoteEditingId = null;
+  fillRemoteForm();
+  $('remoteFormTitle').textContent = '添加服务器';
+  $('remoteSaveBtn').textContent = '连接并保存';
+  $('remoteForm').classList.remove('hidden');
+  $('remoteForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  $('remoteName').focus();
+}
+
+function beginRemoteEdit(s) {
+  if (!s) return;
+  remoteEditingId = s.id;
+  fillRemoteForm(s);
+  $('remoteFormTitle').textContent = `编辑服务器 · ${s.name}`;
+  $('remoteSaveBtn').textContent = '保存修改';
+  $('remoteForm').classList.remove('hidden');
+  $('remoteForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  $('remoteName').focus();
+}
+
+function collectRemoteForm() {
+  return {
+    name: $('remoteName').value.trim(),
+    host: $('remoteHost').value.trim(),
+    port: Number($('remotePort').value),
+    user: $('remoteUser').value.trim(),
+    keyPath: $('remoteKeyPath').value.trim(),
+    service: $('remoteService').value.trim(),
+    localPort: Number($('remoteLocalPort').value),
+    publicUrl: $('remotePublicUrl').value.trim(),
+    useSudo: $('remoteSudo').checked,
+    rootDir: $('remoteRootDir').value.trim(),
+    sourceDir: $('remoteSourceDir').value.trim(),
+    appDir: $('remoteAppDir').value.trim(),
+    envFile: $('remoteEnvFile').value.trim(),
+    serviceUser: $('remoteServiceUser').value.trim(),
+    nodeBin: $('remoteNodeBin').value.trim(),
+  };
+}
+
+$('remoteAddToggle').onclick = () => {
+  if (!$('remoteForm').classList.contains('hidden') && !remoteEditingId) {
+    closeRemoteForm();
+    return;
+  }
+  beginRemoteAdd();
+};
+$('remoteCancelBtn').onclick = closeRemoteForm;
 $('remoteForm').onsubmit = async (e) => {
   e.preventDefault();
   const btn = $('remoteSaveBtn');
+  const editingId = remoteEditingId;
+  const saveLabel = editingId ? '保存修改' : '连接并保存';
   btn.disabled = true;
-  btn.textContent = '连接中…';
+  btn.textContent = editingId ? '保存中…' : '连接中…';
   setNotes($('remoteNotes'), []);
   try {
-    const body = {
-      name: $('remoteName').value.trim(),
-      host: $('remoteHost').value.trim(),
-      port: Number($('remotePort').value),
-      user: $('remoteUser').value.trim(),
-      keyPath: $('remoteKeyPath').value.trim(),
-      service: $('remoteService').value.trim(),
-      localPort: Number($('remoteLocalPort').value),
-      publicUrl: $('remotePublicUrl').value.trim(),
-      useSudo: $('remoteSudo').checked,
-    };
-    const r = await api('/api/remote/servers', { method: 'POST', body });
-    $('remoteForm').classList.add('hidden');
-    report('remoteNotes', 'good', `已接入 ${r.server.name}（${r.server.user}@${r.server.host}）。`, 'ops', 'remote');
-    await loadRemoteServers();
-    remoteStatus.delete(r.server.id);
-    await probeRemote(r.server.id, true);
+    const body = collectRemoteForm();
+    if (editingId) {
+      const r = await api('/api/remote/servers/' + encodeURIComponent(editingId), { method: 'PATCH', body });
+      closeRemoteForm();
+      report('remoteNotes', 'good', `已更新 ${r.server.name} 的连接配置。`, 'ops', 'remote');
+      await loadRemoteServers();
+      remoteStatus.delete(editingId);
+      await probeRemote(editingId, true);
+      if (remoteSelectedId === editingId) {
+        renderRemoteDetail();
+        await loadRemoteLogs();
+      }
+    } else {
+      const r = await api('/api/remote/servers', { method: 'POST', body });
+      closeRemoteForm();
+      report('remoteNotes', 'good', `已接入 ${r.server.name}（${r.server.user}@${r.server.host}）。`, 'ops', 'remote');
+      await loadRemoteServers();
+      remoteStatus.delete(r.server.id);
+      await probeRemote(r.server.id, true);
+    }
   } catch (err) {
-    report('remoteNotes', 'critical', '接入失败：' + err.message, 'ops', 'remote');
+    report('remoteNotes', 'critical', `${editingId ? '保存' : '接入'}失败：` + err.message, 'ops', 'remote');
   } finally {
     btn.disabled = false;
-    btn.textContent = '连接并保存';
+    btn.textContent = saveLabel;
   }
 };
 
@@ -1540,6 +1633,7 @@ $('remoteList').onclick = (e) => {
   if (!s) return;
   const act = btn.dataset.rAct;
   if (act === 'console') return window.open('/remote/' + encodeURIComponent(id), '_blank', 'noopener');
+  if (act === 'edit') return beginRemoteEdit(s);
   if (act === 'open') return window.open(s.publicUrl, '_blank', 'noopener');
   if (act === 'deploy' || act === 'backup') return;
 };
@@ -1558,6 +1652,7 @@ $('remoteOpen').onclick = () => {
   if (s) window.open(s.publicUrl, '_blank', 'noopener');
 };
 $('remoteRestart').onclick = () => remoteSelectedId && restartRemoteServer(remoteSelectedId);
+$('remoteEdit').onclick = () => remoteSelectedId && beginRemoteEdit(remoteById(remoteSelectedId));
 $('remoteDelete').onclick = async () => {
   const s = remoteById(remoteSelectedId);
   if (!s) return;
@@ -1565,6 +1660,7 @@ $('remoteDelete').onclick = async () => {
   try {
     await api('/api/remote/servers/' + encodeURIComponent(s.id), { method: 'DELETE' });
     remoteStatus.delete(s.id);
+    if (remoteEditingId === s.id) closeRemoteForm();
     remoteSelectedId = null;
     $('remoteDetailCard').classList.add('hidden');
     report('remoteNotes', 'good', `已从列表移除 ${s.name}，服务器本身未受影响。`, 'ops', 'remote');

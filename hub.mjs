@@ -1322,6 +1322,30 @@ async function route(req, res, u) {
         return json(res, 200, { ok: true });
       }
 
+      if (!action && method === 'PATCH') {
+        if (remoteJobs.current) return fail(res, 409, `远程任务「${remoteJobs.current.title}」正在进行，暂时不能修改连接配置。`);
+        if (remoteBusy.has(id)) return fail(res, 409, `这台服务器正在执行「${remoteBusy.get(id)}」，请等它结束再改配置。`);
+        try {
+          const b = await readBody(req);
+          const next = normalizeServer({ ...server, ...b }, server);
+          // 只有连接参数变了才重新测 SSH；单纯改名字/公网地址不应该被服务器暂时不可达卡住。
+          const connChanged = ['host', 'port', 'user', 'keyPath'].some((k) => String(next[k]) !== String(server[k]));
+          if (connChanged) {
+            const test = await testConnection(next, runtimeDir);
+            if (!test.ok) return fail(res, 400, `SSH 连接失败：${test.text || '请检查地址、用户名和私钥'}`);
+          }
+          const db = loadRemoteServers(runtimeDir);
+          const idx = db.servers.findIndex((s) => s.id === id);
+          if (idx < 0) return fail(res, 404, '列表里没有这台远程服务器。');
+          db.servers[idx] = next;
+          saveRemoteServers(runtimeDir, db);
+          log(`已更新远程服务器配置 ${next.name}（${next.user}@${next.host}）`);
+          return json(res, 200, { ok: true, server: publicServer(next) });
+        } catch (e) {
+          return fail(res, 400, e.message);
+        }
+      }
+
       if (action === 'probe' && method === 'GET') {
         const status = await probeServer(server, runtimeDir);
         return json(res, 200, { server: publicServer(server), status });
