@@ -23,7 +23,7 @@
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
   <header class="top">
-    <div class="brand">AgileCampus 远程控制台<small id="serverSub">连接中…</small></div>
+    <div class="brand">AgileCampus 控制台<small id="serverSub">远程 · 连接中…</small></div>
     <span class="spacer"></span>
     <span id="statusPill" class="pill s-serious"><span class="dot"></span><span id="statusText">读取中…</span></span>
     <button class="sm" id="openSite" type="button">打开网站</button>
@@ -38,12 +38,16 @@
       <div id="appRows"><div class="muted">读取中…</div></div>
     </div>
     <div class="card">
-      <h2>服务器</h2>
+      <h2>数据库</h2>
+      <div id="dbRows"><div class="muted">读取中…</div></div>
+    </div>
+    <div class="card">
+      <h2>主机</h2>
       <div id="hostRows"><div class="muted">读取中…</div></div>
     </div>
     <div class="card">
-      <h2>依赖服务</h2>
-      <div id="depRows"><div class="muted">读取中…</div></div>
+      <h2>源码与构建</h2>
+      <div id="buildRows"><div class="muted">读取中…</div></div>
     </div>
   </div>
 
@@ -60,6 +64,30 @@
     </div>
     <div class="notes" id="opNotes"></div>
   </div>
+
+  <details open>
+    <summary>设置与配置</summary>
+    <div class="card" style="margin-top:12px">
+      <h2>远程连接</h2>
+      <div id="settingsRows"><div class="muted">读取中…</div></div>
+      <div class="actions" style="margin-top:12px">
+        <button disabled title="第一阶段暂未实现">修改连接配置</button>
+        <button disabled title="第一阶段暂未实现">编辑环境变量</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h2>迁移与部署</h2>
+      <div class="muted" style="font-size:13px;line-height:1.8">
+        远程部署、版本回滚、数据库备份/恢复与文件管理将在第二阶段开放。
+        当前控制台只做状态、日志、重启、打开网站和命令行。
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button disabled title="第一阶段暂未实现">部署 / 更新</button>
+        <button disabled title="第一阶段暂未实现">备份数据库</button>
+        <button disabled title="第一阶段暂未实现">恢复备份</button>
+      </div>
+    </div>
+  </details>
 
   <div class="card">
     <h2>日志</h2>
@@ -178,32 +206,54 @@ function applyStatus(st) {
   $('statusText').textContent = label;
   if (!st || st.ok === false) {
     $('appRows').innerHTML = row('服务', '—') + row('错误', st?.error || 'SSH 连接失败');
+    $('dbRows').innerHTML = row('状态', '—');
     $('hostRows').innerHTML = row('状态', '—');
-    $('depRows').innerHTML = row('状态', '—');
+    $('buildRows').innerHTML = row('状态', '—');
+    if (server) fillSettings();
     return;
   }
   $('appRows').innerHTML = [
-    row('服务', st.service.activeState + ' / ' + st.service.subState),
-    row('PID / 内存', (st.service.pid || '—') + ' / ' + fmtBytes(st.service.memory)),
-    row('HTTP', st.http.status ? ('HTTP ' + st.http.status + ' · ' + (st.http.ms ?? '—') + 'ms') : '无响应'),
+    row('地址', server ? server.publicUrl : '—'),
+    row('systemd 服务', st.service.activeState + ' / ' + st.service.subState),
+    row('进程 / PID', (st.service.pid || '—') + ' / ' + (server ? server.service : '—')),
     row('已运行', st.uptime),
-    row('公网地址', server ? server.publicUrl : '—'),
-    row('SSH 检测', (st.durationMs ?? '—') + 'ms'),
+    row('HTTP 探针', st.http.status ? ('HTTP ' + st.http.status + ' · ' + (st.http.ms ?? '—') + 'ms') : '无响应'),
+    row('内存占用', fmtBytes(st.service.memory)),
   ].join('');
-  $('hostRows').innerHTML = [
-    row('系统', st.os + ' · ' + st.arch),
-    row('负载', st.load),
-    row('内存', fmtBytes(st.mem.used) + ' / ' + fmtBytes(st.mem.total)),
-    row('可用', fmtBytes(st.mem.available)),
-    row('磁盘', fmtBytes(st.disk.used) + ' / ' + fmtBytes(st.disk.total) + '（' + st.disk.usePct + '%）'),
-    row('Swap', fmtBytes(st.mem.swapUsed) + ' / ' + fmtBytes(st.mem.swapTotal)),
-  ].join('');
-  $('depRows').innerHTML = [
+  $('dbRows').innerHTML = [
+    row('模式', '远程服务器本地 PostgreSQL'),
+    row('PostgreSQL', st.db.activeState + (st.db.portListening ? ' · 5432 可连接' : '')),
+    row('端口连通', st.db.portListening ? '5432 可连接' : '5432 未监听'),
     row('Nginx', st.nginx),
-    row('PostgreSQL', st.postgresql),
     row('SSH', 'connected'),
     row('服务名', server ? server.service : '—'),
-    row('本机端口', server ? String(server.localPort) : '—'),
+  ].join('');
+  $('hostRows').innerHTML = [
+    row('CPU 负载 / 核心', st.load + ' · ' + (st.cores || '—') + ' 核'),
+    row('内存', fmtBytes(st.mem.used) + ' / ' + fmtBytes(st.mem.total)),
+    row('可用内存', fmtBytes(st.mem.available)),
+    row('磁盘', fmtBytes(st.disk.used) + ' / ' + fmtBytes(st.disk.total) + '（' + st.disk.usePct + '%）'),
+    row('Swap', fmtBytes(st.mem.swapUsed) + ' / ' + fmtBytes(st.mem.swapTotal)),
+    row('系统', st.os + ' · ' + st.arch),
+  ].join('');
+  $('buildRows').innerHTML = [
+    row('上次构建', String(st.build.modifiedAt || '—').replace(/\.[0-9]+.*$/, '')),
+    row('BUILD_ID', st.build.buildId),
+    row('应用版本', st.build.version),
+    row('运行目录', st.build.appDir),
+    row('SSH 检测', (st.durationMs ?? '—') + 'ms'),
+  ].join('');
+  if (server) fillSettings();
+}
+function fillSettings() {
+  $('settingsRows').innerHTML = [
+    row('名称', server.name),
+    row('地址', server.user + '@' + server.host + ':' + server.port),
+    row('systemd 服务', server.service),
+    row('应用端口', String(server.localPort)),
+    row('应用目录', server.appDir || '—'),
+    row('环境文件', server.envFile || '—'),
+    row('SSH 私钥', server.keyPath),
   ].join('');
 }
 async function loadStatus(silent = false) {
