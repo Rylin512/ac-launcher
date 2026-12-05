@@ -27,6 +27,7 @@ footer { margin-top: 32px; }
 .remote-status-value { text-align: right; word-break: break-all; }
 .deploy-field { flex: 1 1 260px; }
 .deploy-field input { min-width: 230px; }
+#fileList { max-height: 380px; overflow: auto; }
 .toolbar label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .toolbar label .k { color: var(--ink-2); }
 .toolbar label.chk { flex-direction: row; align-items: center; }
@@ -75,8 +76,7 @@ footer { margin-top: 32px; }
       <button id="pgStop" type="button">停止数据库</button>
       <button id="healthBtn" type="button">一键体检</button>
       <button class="primary" id="openSite2" type="button">打开网站</button>
-      <button disabled title="请在下方「部署与版本」中操作">首次部署 / 重新部署</button>
-      <button disabled title="第一阶段暂未实现">全部停止并退出</button>
+      <button class="danger" id="shutdownBtn" type="button">全部停止并退出</button>
     </div>
     <div class="notes" id="opNotes"></div>
   </div>
@@ -86,21 +86,21 @@ footer { margin-top: 32px; }
     <div class="toolbar">
       <label><span class="k">构建来源</span>
         <select id="deploySourceType">
+          <option value="git" selected>Git 仓库（在服务器构建）</option>
           <option value="artifact">本机预构建 Linux 产物（tar.gz）</option>
           <option value="source">本机源码包（在服务器构建）</option>
-          <option value="git">Git 仓库（在服务器构建）</option>
         </select>
       </label>
-      <label class="deploy-field" data-for="artifact"><span class="k">本机产物路径</span>
+      <label class="deploy-field hidden" data-for="artifact"><span class="k">本机产物路径</span>
         <input type="text" id="deployArtifactPath" placeholder="C:\builds\hw-app.tgz" spellcheck="false">
       </label>
       <label class="deploy-field hidden" data-for="source"><span class="k">本机源码包路径</span>
         <input type="text" id="deploySourcePath" placeholder="C:\builds\agilecampus-hw-src.tar.gz" spellcheck="false">
       </label>
-      <label class="deploy-field hidden" data-for="git"><span class="k">Git 仓库地址</span>
+      <label class="deploy-field" data-for="git"><span class="k">Git 仓库地址</span>
         <input type="text" id="deployRepoUrl" placeholder="https://github.com/…/agilecampus-hw.git" spellcheck="false">
       </label>
-      <label class="deploy-field hidden" data-for="git"><span class="k">分支</span>
+      <label class="deploy-field" data-for="git"><span class="k">分支</span>
         <input type="text" id="deployBranch" value="feat/ui-redesign" spellcheck="false">
       </label>
       <label class="chk" style="display:flex;align-items:center;gap:6px;font-size:13px">
@@ -152,28 +152,64 @@ footer { margin-top: 32px; }
       </div>
     </div>
     <div class="card" style="margin-top:24px">
-      <h2>环境变量</h2>
-      <div class="muted" style="font-size:12px;line-height:1.7">这里只显示键名，不显示已有值。保存会先备份 app.env；修改后需重启应用。</div>
-      <div id="envKeys" class="toolbar" style="margin-top:10px"><span class="muted">读取中…</span></div>
-      <form class="toolbar" id="envForm" style="margin-top:12px">
-        <input type="text" id="envKey" placeholder="键名，例如 HUAWEI_MAAS_API_KEY" spellcheck="false" style="width:260px">
-        <input type="text" id="envValue" placeholder="新值（留空表示写入空值）" spellcheck="false" class="wide">
-        <button class="primary" id="envSaveBtn" type="submit">保存</button>
-        <button id="envRestartBtn" type="button">保存后重启</button>
-      </form>
+      <h2>环境变量（.env）
+        <span class="spacer"></span>
+        <button class="sm" id="envReveal" type="button">显示密钥</button>
+      </h2>
+      <div id="envBody" class="muted">读取中…</div>
       <div class="notes" id="envNotes"></div>
     </div>
-    <div class="card" style="margin-top:12px">
+    <div class="card" style="margin-top:24px">
       <h2>迁移与部署</h2>
-      <div class="muted" style="font-size:13px;line-height:1.8">
-        远程部署、版本回滚、数据库备份/恢复已在上方开放。
-        整站迁移可用「部署产物 / 源码」+「上传数据库备份并恢复」组合完成；
-        整站迁移包与文件管理将在后续版本补充。
+      <div class="grid4">
+        <label><span class="k">导出内容</span>
+          <select id="migrateMode">
+            <option value="full">完整部署（应用 + 数据库 + 上传附件）</option>
+            <option value="db">仅数据库</option>
+          </select>
+        </label>
+        <label><span class="k">导出到本机（留空 = 只留在服务器）</span>
+          <input type="text" id="migrateLocalOut" placeholder="C:\backups\site.acmigrate" spellcheck="false">
+        </label>
       </div>
       <div class="actions" style="margin-top:12px">
-        <button disabled title="后续版本开放">导出整站迁移包</button>
-        <button disabled title="后续版本开放">文件管理</button>
+        <button class="primary" id="migrateExportBtn" type="button">导出整站迁移包</button>
+        <button id="migrateDownloadBtn" type="button" disabled>下载刚才的包</button>
       </div>
+      <div class="notes" id="migrateNotes"></div>
+
+      <hr style="border:0;border-top:1px solid var(--hairline);margin:16px 0">
+
+      <div class="grid4">
+        <label><span class="k">导入方式</span>
+          <select id="migrateImportMode">
+            <option value="full">完整部署（应用 + 数据库 + 附件）</option>
+            <option value="db">仅数据库</option>
+          </select>
+        </label>
+        <label><span class="k">迁移包本机路径</span>
+          <input type="text" id="migrateImportPath" placeholder="C:\backups\site.acmigrate" spellcheck="false">
+        </label>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <button class="danger" id="migrateImportBtn" type="button">导入迁移包…</button>
+      </div>
+      <div class="notes" id="migrateImportNotes"></div>
+      <div class="muted" style="margin-top:10px;line-height:1.7">
+        迁移包不包含 <span class="mono">app.env</span>；目标机保留自己的密钥与配置。
+        导入前会自动备份当前数据库，完整导入还会切换应用 release。
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:24px">
+      <h2>文件管理（uploads）</h2>
+      <div class="toolbar">
+        <input type="text" class="wide" id="fileUploadPath" placeholder="本机文件路径，例如 C:\Users\me\report.pdf" spellcheck="false">
+        <button id="fileUploadBtn" type="button">上传到服务器</button>
+        <button id="fileRefreshBtn" type="button">刷新列表</button>
+      </div>
+      <div id="fileList" class="muted" style="margin-top:10px">读取中…</div>
+      <div class="notes" id="fileNotes"></div>
     </div>
   </details>
 
@@ -506,6 +542,21 @@ $('appStart').onclick = () => serviceOp('app-start', '启动应用');
 $('appStop').onclick = () => serviceOp('app-stop', '停止应用');
 $('pgStart').onclick = () => serviceOp('pg-start', '启动数据库');
 $('pgStop').onclick = () => serviceOp('pg-stop', '停止数据库');
+$('shutdownBtn').onclick = async () => {
+  if (!confirm('将依次停止应用和 PostgreSQL，然后关闭当前控制台页面。\n\n不会关闭或重启服务器。继续吗？')) return;
+  await withButton($('shutdownBtn'), async () => {
+    opNote('opNotes', 'info', '正在停止应用和数据库…');
+    try {
+      const r = await remoteOp('shutdown', {}, { label: '全部停止' });
+      notes($('opNotes'), [{ level: r.ok ? 'good' : 'warn', text: r.ok ? '应用和数据库已停止，可以关闭本页面了。' : '停止动作有一步未成功：' + (r.text || '') }]);
+      applyStatus({ ok: false, error: '应用与数据库已停止' });
+      setTimeout(() => { try { window.close(); } catch {} }, 1200);
+    } catch (e) {
+      opNote('opNotes', 'critical', '停止失败：' + e.message);
+    }
+  }, '停止中…');
+};
+
 $('healthBtn').onclick = async () => {
   await withButton($('healthBtn'), async () => {
     opNote('opNotes', 'info', '正在体检…');
@@ -520,13 +571,43 @@ $('healthBtn').onclick = async () => {
 };
 
 /* ---------- 部署与版本 ---------- */
+const DEPLOY_MEMO_KEY = 'ac-remote-deploy:' + SERVER_ID;
+function saveDeployMemo() {
+  try {
+    localStorage.setItem(DEPLOY_MEMO_KEY, JSON.stringify({
+      sourceType: $('deploySourceType').value,
+      artifactPath: $('deployArtifactPath').value,
+      sourcePath: $('deploySourcePath').value,
+      repoUrl: $('deployRepoUrl').value,
+      branch: $('deployBranch').value,
+      backupFirst: $('deployBackupFirst').checked,
+    }));
+  } catch {}
+}
+function restoreDeployMemo() {
+  try {
+    const raw = localStorage.getItem(DEPLOY_MEMO_KEY);
+    if (!raw) return;
+    const m = JSON.parse(raw);
+    if (m.sourceType) $('deploySourceType').value = m.sourceType;
+    if (typeof m.artifactPath === 'string') $('deployArtifactPath').value = m.artifactPath;
+    if (typeof m.sourcePath === 'string') $('deploySourcePath').value = m.sourcePath;
+    if (typeof m.repoUrl === 'string') $('deployRepoUrl').value = m.repoUrl;
+    if (typeof m.branch === 'string' && m.branch) $('deployBranch').value = m.branch;
+    if (typeof m.backupFirst === 'boolean') $('deployBackupFirst').checked = m.backupFirst;
+  } catch {}
+}
 function syncDeployFields() {
   const type = $('deploySourceType').value;
   document.querySelectorAll('.deploy-field').forEach((el) => {
     el.classList.toggle('hidden', el.dataset.for !== type);
   });
+  saveDeployMemo();
 }
+restoreDeployMemo();
 $('deploySourceType').onchange = syncDeployFields;
+for (const id of ['deployArtifactPath', 'deploySourcePath', 'deployRepoUrl', 'deployBranch']) $(id).oninput = saveDeployMemo;
+$('deployBackupFirst').onchange = saveDeployMemo;
 syncDeployFields();
 
 async function loadReleases() {
@@ -563,6 +644,7 @@ $('deployBtn').onclick = async () => {
     opNote('deployNotes', 'info', '正在部署，请不要关闭页面…');
     try {
       const r = await remoteOp('deploy', body, { label: '部署' });
+      saveDeployMemo();
       opNote('deployNotes', 'good', '部署完成：' + (r.release || '新版本已切换') + '。');
       await loadStatus(true); await loadReleases();
     } catch (e) {
@@ -668,48 +750,161 @@ $('dbResetBtn').onclick = async () => {
   }, '重置中…');
 };
 
-/* ---------- 环境变量 ---------- */
-async function loadEnvKeys() {
+/* ---------- 环境变量（复用标准版的面板排版） ---------- */
+let envRevealed = false;
+async function loadEnv(reveal = envRevealed) {
+  envRevealed = reveal;
+  $('envReveal').textContent = reveal ? '隐藏密钥' : '显示密钥';
+  const box = $('envBody');
+  box.textContent = '读取中…';
   try {
-    const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/env');
-    const host = $('envKeys');
-    host.textContent = '';
-    if (!r.keys.length) { host.appendChild(note('warn', '还没有环境变量文件')); return; }
-    for (const key of r.keys) {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'tag on'; b.textContent = key;
-      b.title = '点击填入键名';
-      b.onclick = () => { $('envKey').value = key; $('envValue').focus(); };
-      host.appendChild(b);
+    const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/env' + (reveal ? '?reveal=1' : ''));
+    box.textContent = '';
+    if (!r.exists) {
+      box.appendChild(note('warn', '还没有环境变量文件。保存任意一个变量后会创建 app.env。'));
+      return;
     }
-  } catch (e) { $('envNotes').textContent = '读取环境变量失败：' + e.message; }
+    const table = document.createElement('table');
+    table.innerHTML = '<thead><tr><th style="width:30%">变量</th><th>值</th><th style="width:15%"></th></tr></thead><tbody></tbody>';
+    const tb = table.querySelector('tbody');
+    for (const e of r.entries) {
+      const tr = document.createElement('tr');
+      const td1 = document.createElement('td');
+      td1.className = 'k'; td1.textContent = e.key;
+      const td2 = document.createElement('td');
+      const inp = document.createElement('input');
+      inp.type = e.secret && !reveal ? 'password' : 'text';
+      inp.value = e.value;
+      inp.dataset.key = e.key;
+      inp.className = 'mono';
+      td2.appendChild(inp);
+      const td3 = document.createElement('td');
+      const btn = document.createElement('button');
+      btn.className = 'sm'; btn.type = 'button'; btn.textContent = '保存';
+      const maskedShown = !reveal && e.secret && /^•/.test(e.value);
+      btn.onclick = async () => {
+        if (maskedShown && inp.value === e.value) {
+          opNote('envNotes', 'warn', `未保存 ${e.key}：这一行显示的是打码值，直接保存会把密钥覆盖成圆点。请先点「显示密钥」。`);
+          return;
+        }
+        if (e.key === 'AUTH_SECRET' && !confirm('修改 AUTH_SECRET 会让所有人退出登录，确定继续吗？')) return;
+        await withButton(btn, async () => {
+          try {
+            await remoteOp('env-set', { set: { [e.key]: inp.value } }, { label: '保存环境变量' });
+            opNote('envNotes', 'good', `已写入 app.env：${e.key}。改动需重启应用才生效。`);
+          } catch (err) {
+            opNote('envNotes', 'critical', `写入失败（${e.key}）：` + err.message);
+          }
+        }, '保存中…');
+      };
+      td3.appendChild(btn);
+      tr.append(td1, td2, td3);
+      tb.appendChild(tr);
+    }
+    box.appendChild(table);
+    const p = document.createElement('div');
+    p.className = 'muted'; p.style.marginTop = '8px'; p.textContent = '文件位置：' + r.path;
+    box.appendChild(p);
+  } catch (e) {
+    box.textContent = '读取环境变量失败：' + e.message;
+  }
 }
-async function saveEnv(restart) {
-  const key = $('envKey').value.trim();
-  const value = $('envValue').value;
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return opNote('envNotes', 'warn', '键名不合法。');
-  await withButton(restart ? $('envRestartBtn') : $('envSaveBtn'), async () => {
+$('envReveal').onclick = () => loadEnv(!envRevealed);
+
+/* ——— 迁移与文件管理 ——— */
+let lastMigrateFile = null;
+async function loadFiles() {
+  const host = $('fileList');
+  host.textContent = '读取中…';
+  try {
+    const r = await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/files');
+    host.textContent = '';
+    if (!r.files.length) { host.appendChild(note('info', 'uploads 目录还没有文件。')); return; }
+    const table = document.createElement('table');
+    table.innerHTML = '<thead><tr><th>文件</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody></tbody>';
+    const tb = table.querySelector('tbody');
+    for (const f of r.files.slice(0, 300)) {
+      const tr = document.createElement('tr');
+      const a = document.createElement('td'); a.className = 'k'; a.textContent = f.name;
+      const b = document.createElement('td'); b.textContent = fmtBytes(f.size);
+      const c = document.createElement('td'); c.className = 'muted'; c.textContent = f.mtime;
+      const d = document.createElement('td');
+      const dl = document.createElement('button'); dl.className = 'sm'; dl.type = 'button'; dl.textContent = '下载';
+      dl.onclick = () => window.open('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/files/download?path=' + encodeURIComponent(f.name), '_blank', 'noopener');
+      const del = document.createElement('button'); del.className = 'sm danger'; del.type = 'button'; del.textContent = '删除';
+      del.onclick = async () => {
+        if (!confirm('删除服务器上的 ' + f.name + '？此操作不可撤销。')) return;
+        try {
+          await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/files?path=' + encodeURIComponent(f.name), { method: 'DELETE', body: {} });
+          opNote('fileNotes', 'good', '已删除 ' + f.name);
+          await loadFiles();
+        } catch (e) { opNote('fileNotes', 'critical', '删除失败：' + e.message); }
+      };
+      d.append(dl, del);
+      tr.append(a, b, c, d);
+      tb.appendChild(tr);
+    }
+    host.appendChild(table);
+    if (r.files.length > 300) host.appendChild(note('info', `仅显示前 300 个文件，共 ${r.files.length} 个。`));
+  } catch (e) {
+    host.textContent = '读取文件失败：' + e.message;
+  }
+}
+$('fileRefreshBtn').onclick = loadFiles;
+$('fileUploadBtn').onclick = async () => {
+  const p = $('fileUploadPath').value.trim();
+  if (!p) return opNote('fileNotes', 'warn', '请填写本机文件路径。');
+  await withButton($('fileUploadBtn'), async () => {
     try {
-      await remoteOp('env-set', { set: { [key]: value } }, { label: '保存环境变量' });
-      $('envValue').value = '';
-      opNote('envNotes', 'good', '已保存 ' + key + '；需重启应用后生效。');
-      await loadEnvKeys();
-      if (restart) {
-        await remoteOp('app-restart', {}, { label: '重启应用' });
-        opNote('envNotes', 'good', '已保存并重启应用。');
-        await loadStatus(true);
-      }
-    } catch (e) { opNote('envNotes', 'critical', '保存失败：' + e.message); }
-  }, '保存中…');
-}
-$('envForm').onsubmit = (e) => { e.preventDefault(); saveEnv(false); };
-$('envRestartBtn').onclick = () => saveEnv(true);
+      await api('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/files/upload', { method: 'POST', body: { localPath: p } });
+      opNote('fileNotes', 'good', '已上传：' + p.split('/').pop().split(String.fromCharCode(92)).pop());
+      $('fileUploadPath').value = '';
+      await loadFiles();
+    } catch (e) {
+      opNote('fileNotes', 'critical', '上传失败：' + e.message);
+    }
+  }, '上传中…');
+};
+
+$('migrateExportBtn').onclick = async () => {
+  const mode = $('migrateMode').value;
+  const localPath = $('migrateLocalOut').value.trim();
+  await withButton($('migrateExportBtn'), async () => {
+    opNote('migrateNotes', 'info', '正在导出整站迁移包…');
+    try {
+      const r = await remoteOp('migrate-export', { mode, localPath }, { label: '导出迁移包' });
+      lastMigrateFile = r.file;
+      $('migrateDownloadBtn').disabled = false;
+      opNote('migrateNotes', 'good', r.localPath ? `已导出并下载到 ${r.localPath}` : `已导出到服务器：${r.file}`);
+    } catch (e) { opNote('migrateNotes', 'critical', '导出失败：' + e.message); }
+  }, '导出中…');
+};
+$('migrateDownloadBtn').onclick = () => {
+  if (!lastMigrateFile) return;
+  const name = lastMigrateFile.split('/').pop();
+  window.open('/api/remote/servers/' + encodeURIComponent(SERVER_ID) + '/backups/download?file=' + encodeURIComponent(name), '_blank', 'noopener');
+};
+$('migrateImportBtn').onclick = async () => {
+  const localPath = $('migrateImportPath').value.trim();
+  if (!localPath) return opNote('migrateImportNotes', 'warn', '请填写本机迁移包路径。');
+  const phrase = prompt('导入会覆盖当前数据库；完整导入还会切换应用 release。\n请输入「导入迁移包」继续：');
+  if (phrase !== '导入迁移包') return;
+  await withButton($('migrateImportBtn'), async () => {
+    opNote('migrateImportNotes', 'info', '正在上传、备份并导入迁移包…');
+    try {
+      const r = await remoteOp('migrate-import', { localPath, mode: $('migrateImportMode').value, confirmText: phrase }, { label: '导入迁移包' });
+      opNote('migrateImportNotes', 'good', '迁移包导入完成。');
+      await loadStatus(true); await loadReleases(); await loadFiles();
+    } catch (e) { opNote('migrateImportNotes', 'critical', '导入失败：' + e.message); }
+  }, '导入中…');
+};
 
 loadStatus();
 loadLogs();
 loadReleases();
 loadBackups();
-loadEnvKeys();
+loadEnv();
+loadFiles();
 
 setInterval(() => loadStatus(true), 10000);
 restartLogTimer();

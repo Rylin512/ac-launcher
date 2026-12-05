@@ -67,6 +67,7 @@ import {
 import {
   serviceAction,
   pgAction,
+  shutdownRemote,
   backupDatabase,
   listBackups,
   restoreDatabase,
@@ -74,6 +75,7 @@ import {
   dbCheck,
   dbPushSchema,
   dbReset,
+  readEnv,
   readEnvKeys,
   setEnv,
   deployArtifact,
@@ -81,6 +83,12 @@ import {
   listReleases,
   rollbackRelease,
   healthCheck,
+  exportSite,
+  importSite,
+  listFiles,
+  uploadSiteFile,
+  deleteSiteFile,
+  downloadSiteFile,
 } from './lib/remote-ops.mjs';
 
 const argv = process.argv.slice(2);
@@ -1064,7 +1072,8 @@ async function route(req, res, u) {
     const opsMatch = /^\/api\/remote\/servers\/([^/]+)\/ops\/([A-Za-z0-9_-]+)$/.exec(p);
     const readMatch = /^\/api\/remote\/servers\/([^/]+)\/(releases|backups|env|health)$/.exec(p);
     const downloadMatch = /^\/api\/remote\/servers\/([^/]+)\/backups\/download$/.exec(p);
-    const id = decodeURIComponent((opsMatch || readMatch || downloadMatch)?.[1] || '');
+    const filesMatch = /^\/api\/remote\/servers\/([^/]+)\/files(?:\/(upload|download))?$/.exec(p);
+    const id = decodeURIComponent((opsMatch || readMatch || downloadMatch || filesMatch)?.[1] || '');
     if (id) {
       const server = findRemoteServer(runtimeDir, id);
       if (!server) return fail(res, 404, '列表里没有这台远程服务器。');
@@ -1073,7 +1082,7 @@ async function route(req, res, u) {
         try {
           if (what === 'releases') return json(res, 200, await listReleases(server, runtimeDir));
           if (what === 'backups') return json(res, 200, await listBackups(server, runtimeDir));
-          if (what === 'env') return json(res, 200, await readEnvKeys(server, runtimeDir));
+          if (what === 'env') return json(res, 200, await readEnv(server, runtimeDir, { reveal: u.searchParams.get('reveal') === '1' }));
           if (what === 'health') return json(res, 200, await healthCheck(server, runtimeDir));
         } catch (e) {
           return fail(res, 502, e.message);
@@ -1081,7 +1090,7 @@ async function route(req, res, u) {
       }
       if (downloadMatch && method === 'GET') {
         const file = String(u.searchParams.get('file') || '');
-        if (!/^[A-Za-z0-9._-]+\.dump$/.test(file)) return fail(res, 400, '备份文件名不合法。');
+        if (!/^[A-Za-z0-9._-]+\.(dump|acmigrate)$/.test(file)) return fail(res, 400, '备份文件名不合法。');
         const remote = `${server.rootDir || '/opt/agilecampus'}/backups/${file}`;
         const tmp = path.join(runtimeDir, 'tmp', `backup-${Date.now()}-${file}`);
         try {
@@ -1102,6 +1111,33 @@ async function route(req, res, u) {
         }
         return undefined;
       }
+      if (filesMatch && (filesMatch[1] === id)) {
+        if (method === 'GET' && !filesMatch[2]) return json(res, 200, await listFiles(server, runtimeDir));
+        if (method === 'GET' && filesMatch[2] === 'download') {
+          const rel = String(u.searchParams.get('path') || '');
+          const tmp = path.join(runtimeDir, 'tmp', `file-${Date.now()}-${path.basename(rel)}`);
+          try {
+            await downloadSiteFile(server, runtimeDir, rel, tmp);
+            const stat = fs.statSync(tmp);
+            res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': stat.size, 'Content-Disposition': `attachment; filename="${path.basename(rel).replace(/"/g, '')}"`, 'Cache-Control': 'no-store' });
+            const stream = fs.createReadStream(tmp);
+            stream.pipe(res);
+            stream.on('close', () => fs.rmSync(tmp, { force: true }));
+            stream.on('error', () => fs.rmSync(tmp, { force: true }));
+          } catch (e) { return fail(res, 502, e.message); }
+          return undefined;
+        }
+        if (method === 'POST' && filesMatch[2] === 'upload') {
+          const b = await readBody(req);
+          return json(res, 200, await uploadSiteFile(server, runtimeDir, b.localPath));
+        }
+        if (method === 'DELETE') {
+          const rel = String(u.searchParams.get('path') || '');
+          return json(res, 200, await deleteSiteFile(server, runtimeDir, rel));
+        }
+        return fail(res, 405, '文件接口不支持该操作');
+      }
+
       if (opsMatch && method === 'POST') {
         const op = opsMatch[2];
         const b = await readBody(req);
@@ -1117,6 +1153,7 @@ async function route(req, res, u) {
           if (op === 'pg-start' || op === 'pg-stop' || op === 'pg-restart') {
             return json(res, 200, await pgAction(server, runtimeDir, op.slice(3)));
           }
+          if (op === 'shutdown') return json(res, 200, await shutdownRemote(server, runtimeDir));
           if (op === 'backup') return json(res, 200, await backupDatabase(server, runtimeDir, { label: b.label }));
           if (op === 'restore') {
             if (String(b.confirmText || '').trim() !== '恢复备份') return fail(res, 400, '确认短语不正确。需要原样输入「恢复备份」四个字。');
@@ -1131,6 +1168,17 @@ async function route(req, res, u) {
           if (op === 'env-set') return json(res, 200, await setEnv(server, runtimeDir, b.set || {}));
           if (op === 'health') return json(res, 200, await healthCheck(server, runtimeDir));
           if (op === 'rollback') return json(res, 200, await rollbackRelease(server, runtimeDir, b.release));
+          if (op === 'migrate-export') {
+            const r = await exportSite(server, runtimeDir, { mode: b.mode, label: b.label });
+            if (b.localPath) {
+              const dl = await downloadBackup(server, runtimeDir, r.file, b.localPath);
+              return json(res, 200, { ...r, localPath: dl.path, localBytes: dl.bytes });
+            }
+            return json(res, 200, r);
+          }
+          if (op === 'migrate-import') {
+            return json(res, 200, await importSite(server, runtimeDir, { localPath: b.localPath, mode: b.mode, confirmText: b.confirmText }));
+          }
           if (op === 'deploy') {
             if (b.backupFirst) await backupDatabase(server, runtimeDir, { label: 'before-deploy' });
             const sourceType = String(b.sourceType || 'artifact');
