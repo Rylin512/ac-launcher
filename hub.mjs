@@ -81,6 +81,7 @@ import {
   deployArtifact,
   deploySource,
   deployLocalBuild,
+  deployGitLocal,
   listReleases,
   rollbackRelease,
   healthCheck,
@@ -1220,6 +1221,7 @@ async function route(req, res, u) {
                 if (sourceType === 'artifact') r = await deployArtifact(server, runtimeDir, b.localPath, j);
                 else if (sourceType === 'source') r = await deploySource(server, runtimeDir, { localSource: b.localSource, job: j });
                 else if (sourceType === 'git') r = await deploySource(server, runtimeDir, { repoUrl: b.repoUrl, branch: b.branch, job: j });
+                else if (sourceType === 'git-local') r = await deployGitLocal(server, runtimeDir, { repoUrl: b.repoUrl, branch: b.branch, job: j });
                 else if (sourceType === 'local-build') r = await deployLocalBuild(server, runtimeDir, { localRepo: b.localRepo, job: j });
                 else throw new Error(`未知构建来源：${sourceType}`);
                 return r;
