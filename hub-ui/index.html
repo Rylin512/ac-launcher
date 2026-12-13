@@ -1610,7 +1610,7 @@ $('remoteForm').onsubmit = async (e) => {
         await loadRemoteLogs();
       }
     } else {
-      const r = await api('/api/remote/servers', { method: 'POST', body });
+      const r = await api('/api/remote/servers', { method: 'POST', body: body });
       closeRemoteForm();
       report('remoteNotes', 'good', `已接入 ${r.server.name}（${r.server.user}@${r.server.host}）。`, 'ops', 'remote');
       await loadRemoteServers();
@@ -1659,7 +1659,7 @@ $('remoteDelete').onclick = async () => {
   if (!s) return;
   if (!confirm(`从 ac-launcher 移除 ${s.name}？\n\n只会删除本机记录，不会动服务器上的任何文件或服务。`)) return;
   try {
-    await api('/api/remote/servers/' + encodeURIComponent(s.id), { method: 'DELETE' });
+    await api('/api/remote/servers/' + encodeURIComponent(s.id), { method: 'DELETE', body: {} });
     remoteStatus.delete(s.id);
     if (remoteEditingId === s.id) closeRemoteForm();
     remoteSelectedId = null;
