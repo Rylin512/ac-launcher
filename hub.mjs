@@ -1218,7 +1218,10 @@ async function route(req, res, u) {
                 j.step(1, '上传或构建新版本…');
                 const sourceType = String(b.sourceType || 'git');
                 let r;
-                if (sourceType === 'artifact') r = await deployArtifact(server, runtimeDir, b.localPath, j);
+                if (sourceType === 'artifact') {
+                  if (!b.sourcePath) throw new Error('本机预构建产物部署必须同时提供对应源码包（tar.gz），用于同步源码和版本对齐');
+                  r = await deployArtifact(server, runtimeDir, b.localPath, j, { sourceArchive: b.sourcePath });
+                }
                 else if (sourceType === 'source') r = await deploySource(server, runtimeDir, { localSource: b.localSource, job: j });
                 else if (sourceType === 'git') r = await deploySource(server, runtimeDir, { repoUrl: b.repoUrl, branch: b.branch, job: j });
                 else if (sourceType === 'git-local') r = await deployGitLocal(server, runtimeDir, { repoUrl: b.repoUrl, branch: b.branch, job: j });
@@ -1292,7 +1295,10 @@ async function route(req, res, u) {
           if (op === 'deploy') {
             if (b.backupFirst) await backupDatabase(server, runtimeDir, { label: 'before-deploy' });
             const sourceType = String(b.sourceType || 'artifact');
-            if (sourceType === 'artifact') return json(res, 200, await deployArtifact(server, runtimeDir, b.localPath));
+            if (sourceType === 'artifact') {
+              if (!b.sourcePath) return fail(res, 400, '本机预构建产物部署必须同时提供对应源码包（sourcePath）');
+              return json(res, 200, await deployArtifact(server, runtimeDir, b.localPath, null, { sourceArchive: b.sourcePath }));
+            }
             if (sourceType === 'source') return json(res, 200, await deploySource(server, runtimeDir, { localSource: b.localSource }));
             if (sourceType === 'git') return json(res, 200, await deploySource(server, runtimeDir, { repoUrl: b.repoUrl, branch: b.branch }));
             return fail(res, 400, `未知构建来源：${sourceType}`);

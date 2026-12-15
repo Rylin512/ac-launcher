@@ -105,6 +105,9 @@ footer { margin-top: 32px; }
       <label class="deploy-field hidden" data-for="artifact"><span class="k">本机产物路径</span>
         <input type="text" id="deployArtifactPath" placeholder="C:\builds\hw-app.tgz" spellcheck="false">
       </label>
+      <label class="deploy-field hidden" data-for="artifact"><span class="k">配套源码包路径（必填）</span>
+        <input type="text" id="deployArtifactSourcePath" placeholder="C:\builds\agilecampus-src.tar.gz" spellcheck="false">
+      </label>
       <label class="deploy-field hidden" data-for="source"><span class="k">本机源码包路径</span>
         <input type="text" id="deploySourcePath" placeholder="C:\builds\agilecampus-hw-src.tar.gz" spellcheck="false">
       </label>
@@ -126,6 +129,7 @@ footer { margin-top: 32px; }
       在服务器上构建需要 Node 与足够的 CPU/内存，1 核 2GB 服务器请优先选「Git 仓库（本机构建后自动上传）」。
       「Git 仓库（本机构建）」会先在本机拉取所选分支、构建并打包，再上传产物；不会占用服务器 CPU/内存。
       「本机构建」会自动识别目标系统：目标 Linux、本机 Windows 时，自动替换 sharp 等平台原生包；部署后做健康检查，失败自动回滚。
+      所有部署方式都会同步一份源码到服务器源码目录并写入版本标记；「修复表结构」会先校验源码与当前部署版本一致再执行。
       部署会创建新 release，成功后切换 current；失败会尽量回滚。
     </div>
     <div class="toolbar" style="margin-top:12px">
@@ -734,6 +738,13 @@ function watchRemoteJob(jobId) {
         try {
           const j = JSON.parse(ev.data);
           if (remoteJobCurrent && remoteJobCurrent.steps && remoteJobCurrent.steps[j.index]) {
+            // 防御性收尾：新步骤开始后，任何更早但仍标记为 running 的步骤都应已完成，
+            // 避免旧事件丢失或旧版后端漏发 done 时上一步百分比继续爬升。
+            for (let i = 0; i < j.index; i++) {
+              const prev = remoteJobCurrent.steps[i];
+              if (prev && prev.status === 'running') prev.status = 'done';
+            }
+            remoteJobCurrent.currentStep = j.index;
             remoteJobCurrent.steps[j.index] = { ...remoteJobCurrent.steps[j.index], ...j.step };
             renderRemoteJobSteps(remoteJobCurrent);
           }
@@ -844,6 +855,7 @@ function saveDeployMemo() {
     localStorage.setItem(DEPLOY_MEMO_KEY, JSON.stringify({
       sourceType: $('deploySourceType').value,
       artifactPath: $('deployArtifactPath').value,
+      artifactSourcePath: $('deployArtifactSourcePath').value,
       sourcePath: $('deploySourcePath').value,
       repoUrl: $('deployRepoUrl').value,
       branch: $('deployBranch').value,
@@ -859,6 +871,7 @@ function restoreDeployMemo() {
     const m = JSON.parse(raw);
     if (m.sourceType) $('deploySourceType').value = m.sourceType;
     if (typeof m.artifactPath === 'string') $('deployArtifactPath').value = m.artifactPath;
+    if (typeof m.artifactSourcePath === 'string') $('deployArtifactSourcePath').value = m.artifactSourcePath;
     if (typeof m.sourcePath === 'string') $('deploySourcePath').value = m.sourcePath;
     if (typeof m.repoUrl === 'string') $('deployRepoUrl').value = m.repoUrl;
     if (typeof m.branch === 'string' && m.branch) $('deployBranch').value = m.branch;
@@ -876,7 +889,7 @@ function syncDeployFields() {
 }
 restoreDeployMemo();
 $('deploySourceType').onchange = syncDeployFields;
-for (const id of ['deployArtifactPath', 'deploySourcePath', 'deployRepoUrl', 'deployBranch', 'deployLocalRepo']) $(id).oninput = saveDeployMemo;
+for (const id of ['deployArtifactPath', 'deployArtifactSourcePath', 'deploySourcePath', 'deployRepoUrl', 'deployBranch', 'deployLocalRepo']) $(id).oninput = saveDeployMemo;
 $('deployBackupFirst').onchange = saveDeployMemo;
 syncDeployFields();
 
@@ -903,11 +916,15 @@ async function loadReleases() {
 $('deployBtn').onclick = async () => {
   const type = $('deploySourceType').value;
   const body = { sourceType: type, backupFirst: $('deployBackupFirst').checked };
-  if (type === 'artifact') body.localPath = $('deployArtifactPath').value.trim();
+  if (type === 'artifact') {
+    body.localPath = $('deployArtifactPath').value.trim();
+    body.sourcePath = $('deployArtifactSourcePath').value.trim();
+  }
   if (type === 'source') body.localSource = $('deploySourcePath').value.trim();
   if (type === 'git' || type === 'git-local') { body.repoUrl = $('deployRepoUrl').value.trim(); body.branch = $('deployBranch').value.trim() || 'main'; }
   if (type === 'local-build') body.localRepo = $('deployLocalRepo').value.trim();
   if (type === 'artifact' && !body.localPath) return opNote('deployNotes', 'warn', '请填写本机构建产物路径。');
+  if (type === 'artifact' && !body.sourcePath) return opNote('deployNotes', 'warn', '请填写配套源码包路径（用于同步服务器源码和版本对齐）。');
   if (type === 'source' && !body.localSource) return opNote('deployNotes', 'warn', '请填写本机源码包路径。');
   if ((type === 'git' || type === 'git-local') && !body.repoUrl) return opNote('deployNotes', 'warn', '请填写 Git 仓库地址。');
   if (type === 'local-build' && !body.localRepo) return opNote('deployNotes', 'warn', '请填写本机源码目录。');
@@ -1004,7 +1021,7 @@ $('dbCheckBtn').onclick = async () => {
   }, '检查中…');
 };
 $('dbPushBtn').onclick = async () => {
-  if (!confirm('将在服务器源码目录执行 db:push，可能修改表结构。继续？')) return;
+  if (!confirm('将先校验服务器源码与当前部署版本一致，再在服务器源码目录执行 db:push（可能修改表结构）。继续？')) return;
   await withButton($('dbPushBtn'), async () => {
     try {
       const r = await remoteOp('db-push', {}, { label: '修复表结构' });
